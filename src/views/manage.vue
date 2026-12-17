@@ -78,7 +78,7 @@
                 <h4 class="form-title">加仓</h4>
                 <div class="form-row">
                   <label class="form-label">投入金额</label>
-                  <input v-model.number="formData[code].amount" type="number" min="0" class="form-input" placeholder="元" />
+                  <input v-model="formData[code].amount" type="text" inputmode="decimal" class="form-input" placeholder="元" @input="formData[code].amount = cleanDecimal(formData[code].amount)" />
                 </div>
                 <div class="form-hint">参考净值：{{ getReferenceNav(code).toFixed(4) }}</div>
                 <div class="form-actions">
@@ -92,7 +92,7 @@
                 <h4 class="form-title">减仓</h4>
                 <div class="form-row">
                   <label class="form-label">赎回份额</label>
-                  <input v-model.number="formData[code].shares" type="number" min="0" class="form-input" placeholder="份" />
+                  <input v-model="formData[code].shares" type="text" inputmode="decimal" class="form-input" placeholder="份" @input="formData[code].shares = cleanDecimal(formData[code].shares)" />
                 </div>
                 <div class="form-hint">当前持有：{{ holdingStore.getTotalShares(code).toFixed(2) }} 份</div>
                 <div class="form-actions">
@@ -106,11 +106,11 @@
                 <h4 class="form-title">{{ getHoldingAmount(code) > 0 ? '编辑持仓' : '录入持仓' }}</h4>
                 <div class="form-row">
                   <label class="form-label">持仓金额</label>
-                  <input v-model.number="formData[code].holdingAmount" type="number" min="0" class="form-input" placeholder="元" />
+                  <input v-model="formData[code].holdingAmount" type="text" inputmode="decimal" class="form-input" placeholder="元" @input="formData[code].holdingAmount = cleanDecimal(formData[code].holdingAmount)" />
                 </div>
                 <div class="form-row">
                   <label class="form-label">累计收益</label>
-                  <input v-model.number="formData[code].totalProfit" type="number" class="form-input" placeholder="元（正盈负亏）" />
+                  <input v-model="formData[code].totalProfit" type="text" inputmode="decimal" class="form-input" placeholder="元（正盈负亏）" @input="formData[code].totalProfit = cleanDecimal(formData[code].totalProfit, true)" />
                 </div>
                 <div class="form-hint">投入本金 = ¥{{ calcPrincipal(code).toFixed(2) }}</div>
                 <div class="form-actions">
@@ -142,6 +142,7 @@ import { useHoldingStore } from '@/modules/holding/holding-store'
 import { removeKnownManager } from '@/composables/use-manager-check'
 import { confirm } from '@/composables/use-confirm'
 import PendingPlanList from '@/components/shared/pending-plan-list.vue'
+import { cleanDecimal, decimalOf } from '@/shared/decimal-input'
 
 const router = useRouter()
 function goBack() {
@@ -213,12 +214,12 @@ async function batchDelete(): Promise<void> {
 
 // ===== 单只操作 =====
 const activeForm = reactive<Record<string, 'add' | 'reduce' | 'edit' | null>>({})
-// 输入框默认空（''），避免显示 0 需手动删除；编辑时预填真实已有数据
+// 输入框统一存字符串，保证小数点能逐字符输入；提交时再用 decimalOf 转成数字
 const formData = reactive<Record<string, {
-  amount: number | ''
-  shares: number | ''
-  holdingAmount: number | ''
-  totalProfit: number | ''
+  amount: string
+  shares: string
+  holdingAmount: string
+  totalProfit: string
 }>>({})
 
 function ensureFormData(code: string): void {
@@ -242,8 +243,8 @@ function toggleForm(code: string, type: 'add' | 'reduce' | 'edit'): void {
       const v = fundStore.getValuation(code)
       const holdAmt = holdingStore.getFundHoldingAmount(code, v?.dwjz, v?.gszzl, v?.isEstimated)
       if (holdAmt > 0) {
-        formData[code].holdingAmount = parseFloat(holdAmt.toFixed(2))
-        formData[code].totalProfit = holdingStore.getFundAccumulatedProfit(code, v?.dwjz, v?.gszzl, v?.isEstimated)
+        formData[code].holdingAmount = holdAmt.toFixed(2)
+        formData[code].totalProfit = holdingStore.getFundAccumulatedProfit(code, v?.dwjz, v?.gszzl, v?.isEstimated).toFixed(2)
       } else {
         formData[code].holdingAmount = ''
         formData[code].totalProfit = ''
@@ -274,16 +275,17 @@ function getReferenceNav(code: string): number {
 function calcPrincipal(code: string): number {
   const d = formData[code]
   if (!d) return 0
-  return holdingStore.editedPrincipal(code, d.holdingAmount || 0, d.totalProfit || 0)
+  return holdingStore.editedPrincipal(code, decimalOf(d.holdingAmount) ?? 0, decimalOf(d.totalProfit) ?? 0)
 }
 
 function submitAdd(code: string): void {
   const d = formData[code]
   const nav = getReferenceNav(code)
-  if (!d.amount || d.amount <= 0) { ElMessage.warning('请输入有效金额'); return }
+  const amount = decimalOf(d.amount)
+  if (amount === null || amount <= 0) { ElMessage.warning('请输入有效金额'); return }
   if (nav <= 0) { ElMessage.warning('当前净值不可用'); return }
   const delayDays = fundStore.getValuation(code)?.delayDays ?? 1
-  holdingStore.createPendingAdd(code, d.amount, nav, delayDays)
+  holdingStore.createPendingAdd(code, amount, nav, delayDays)
   ElMessage.success('加仓申请已提交，待净值确认后生效')
   closeForm(code)
   d.amount = ''
@@ -292,10 +294,11 @@ function submitAdd(code: string): void {
 function submitReduce(code: string): void {
   const d = formData[code]
   const nav = getReferenceNav(code)
-  if (!d.shares || d.shares <= 0) { ElMessage.warning('请输入有效份额'); return }
+  const shares = decimalOf(d.shares)
+  if (shares === null || shares <= 0) { ElMessage.warning('请输入有效份额'); return }
   if (nav <= 0) { ElMessage.warning('当前净值不可用'); return }
   const delayDays = fundStore.getValuation(code)?.delayDays ?? 1
-  holdingStore.createPendingReduce(code, d.shares, nav, delayDays)
+  holdingStore.createPendingReduce(code, shares, nav, delayDays)
   ElMessage.success('减仓申请已提交，待净值确认后生效')
   closeForm(code)
   d.shares = ''
@@ -303,9 +306,10 @@ function submitReduce(code: string): void {
 
 function submitEdit(code: string): void {
   const d = formData[code]
-  if (!d.holdingAmount || d.holdingAmount <= 0) { ElMessage.warning('请输入持仓金额'); return }
+  const holdingAmount = decimalOf(d.holdingAmount)
+  if (holdingAmount === null || holdingAmount <= 0) { ElMessage.warning('请输入持仓金额'); return }
   const v = fundStore.getValuation(code)
-  if (!holdingStore.replaceHolding(code, d.holdingAmount, d.totalProfit || 0, v)) {
+  if (!holdingStore.replaceHolding(code, holdingAmount, decimalOf(d.totalProfit) ?? 0, v)) {
     ElMessage.warning('请检查金额和收益，投入本金应大于零')
     return
   }

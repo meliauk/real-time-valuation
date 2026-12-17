@@ -81,7 +81,7 @@
           <template v-if="activeOp === 'add'">
             <div class="form-row">
               <label class="form-label">投入金额</label>
-              <input v-model.number="opForm.amount" type="number" min="0" class="form-input" placeholder="元" />
+              <input v-model="opForm.amount" type="text" inputmode="decimal" class="form-input" placeholder="元" @input="opForm.amount = cleanDecimal(opForm.amount)" />
             </div>
             <div class="form-hint">参考净值：{{ referenceNav.toFixed(4) }}</div>
             <div class="form-actions">
@@ -93,7 +93,7 @@
           <template v-else-if="activeOp === 'reduce'">
             <div class="form-row">
               <label class="form-label">赎回份额</label>
-              <input v-model.number="opForm.shares" type="number" min="0" class="form-input" placeholder="份" />
+              <input v-model="opForm.shares" type="text" inputmode="decimal" class="form-input" placeholder="份" @input="opForm.shares = cleanDecimal(opForm.shares)" />
             </div>
             <div class="form-hint">当前持有：{{ currentShares.toFixed(2) }} 份</div>
             <div class="form-actions">
@@ -105,13 +105,13 @@
           <template v-else-if="activeOp === 'edit'">
             <div class="form-row">
               <label class="form-label">持仓金额</label>
-              <input v-model.number="opForm.holdingAmount" type="number" min="0" class="form-input" placeholder="元" />
+              <input v-model="opForm.holdingAmount" type="text" inputmode="decimal" class="form-input" placeholder="元" @input="opForm.holdingAmount = cleanDecimal(opForm.holdingAmount)" />
             </div>
             <div class="form-row">
               <label class="form-label">累计收益</label>
-              <input v-model.number="opForm.totalProfit" type="number" class="form-input" placeholder="元（正盈负亏）" />
+              <input v-model="opForm.totalProfit" type="text" inputmode="decimal" class="form-input" placeholder="元（正盈负亏）" @input="opForm.totalProfit = cleanDecimal(opForm.totalProfit, true)" />
             </div>
-            <div class="form-hint">投入本金 = ¥{{ holdingStore.editedPrincipal(fundCode, opForm.holdingAmount || 0, opForm.totalProfit || 0).toFixed(2) }}</div>
+            <div class="form-hint">投入本金 = ¥{{ holdingStore.editedPrincipal(fundCode, decimalOf(opForm.holdingAmount) ?? 0, decimalOf(opForm.totalProfit) ?? 0).toFixed(2) }}</div>
             <div class="form-actions">
               <button class="form-btn form-cancel" @click="closeOp">取消</button>
               <button class="form-btn form-confirm" @click="submitEdit">确认修改</button>
@@ -322,6 +322,7 @@ import { formatProfitCompact, formatCompactMoney } from '@/shared/utils/money-fo
 import { useEstimatedHoldings } from '@/composables/use-estimated-holdings'
 import PendingPlanList from '@/components/shared/pending-plan-list.vue'
 import { classifyShare } from '@/shared/market/market-classify'
+import { cleanDecimal, decimalOf } from '@/shared/decimal-input'
 import { EM_MARKET_LABEL } from '@/shared/market/em-market-map'
 import type { StockQuoteInfo } from '@/shared/types/common-types'
 
@@ -443,7 +444,8 @@ const totalReturnRate = computed(() => {
 
 // ===== 持仓操作 =====
 const activeOp = ref<'add' | 'reduce' | 'edit' | null>(null)
-const opForm = reactive<{ amount: number | ''; shares: number | ''; holdingAmount: number | ''; totalProfit: number | '' }>({
+// 输入框统一存字符串，保证小数点能逐字符输入；提交时再用 decimalOf 转成数字
+const opForm = reactive<{ amount: string; shares: string; holdingAmount: string; totalProfit: string }>({
   amount: '',
   shares: '',
   holdingAmount: '',
@@ -456,8 +458,8 @@ function toggleOp(type: 'add' | 'reduce' | 'edit'): void {
     return
   }
   if (type === 'edit') {
-    opForm.holdingAmount = holdingAmount.value > 0 ? parseFloat(holdingAmount.value.toFixed(2)) : ''
-    opForm.totalProfit = holdingAmount.value > 0 ? parseFloat(totalProfit.value.toFixed(2)) : ''
+    opForm.holdingAmount = holdingAmount.value > 0 ? holdingAmount.value.toFixed(2) : ''
+    opForm.totalProfit = holdingAmount.value > 0 ? totalProfit.value.toFixed(2) : ''
   }
   activeOp.value = type
 }
@@ -465,29 +467,32 @@ function toggleOp(type: 'add' | 'reduce' | 'edit'): void {
 function closeOp(): void { activeOp.value = null }
 
 function submitAdd(): void {
-  if (!opForm.amount || opForm.amount <= 0) { ElMessage.warning('请输入有效金额'); return }
+  const amount = decimalOf(opForm.amount)
+  if (amount === null || amount <= 0) { ElMessage.warning('请输入有效金额'); return }
   const nav = referenceNav.value
   if (nav <= 0) { ElMessage.warning('当前净值不可用'); return }
-  holdingStore.createPendingAdd(fundCode.value, opForm.amount, nav, delayDays.value)
+  holdingStore.createPendingAdd(fundCode.value, amount, nav, delayDays.value)
   ElMessage.success('加仓申请已提交，待净值确认后生效')
   opForm.amount = ''
   closeOp()
 }
 
 function submitReduce(): void {
-  if (!opForm.shares || opForm.shares <= 0) { ElMessage.warning('请输入有效份额'); return }
+  const shares = decimalOf(opForm.shares)
+  if (shares === null || shares <= 0) { ElMessage.warning('请输入有效份额'); return }
   const nav = referenceNav.value
   if (nav <= 0) { ElMessage.warning('当前净值不可用'); return }
-  holdingStore.createPendingReduce(fundCode.value, opForm.shares, nav, delayDays.value)
+  holdingStore.createPendingReduce(fundCode.value, shares, nav, delayDays.value)
   ElMessage.success('减仓申请已提交，待净值确认后生效')
   opForm.shares = ''
   closeOp()
 }
 
 function submitEdit(): void {
-  if (!opForm.holdingAmount || opForm.holdingAmount <= 0) { ElMessage.warning('请输入持仓金额'); return }
+  const holdingAmountValue = decimalOf(opForm.holdingAmount)
+  if (holdingAmountValue === null || holdingAmountValue <= 0) { ElMessage.warning('请输入持仓金额'); return }
   const v = fundStore.getValuation(fundCode.value)
-  if (!holdingStore.replaceHolding(fundCode.value, opForm.holdingAmount, opForm.totalProfit || 0, v)) {
+  if (!holdingStore.replaceHolding(fundCode.value, holdingAmountValue, decimalOf(opForm.totalProfit) ?? 0, v)) {
     ElMessage.warning('请检查金额和收益，投入本金应大于零')
     return
   }
