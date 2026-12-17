@@ -15,6 +15,7 @@
 - 首屏加固：index.html 增加骨架屏、8 秒后显示“网络较慢，点此重试”、资源加载失败自动带 ?v= 时间戳重载一次（sessionStorage 限流），并对 fund-api、Supabase 及行情域名做 preconnect/dns-prefetch。
 - 发布策略：Pages 工作流上传前抓取线上仍被引用的旧 assets 一并发布，消除发布瞬间旧缓存页面 404 白屏。
 - 前端同源部署：dist 同步发布到 129.225.186.19 的 /apps/fund-web，nginx 以 https://fund-api.v0710.top 根路径托管前端并反代 /api/v1，HTML 不缓存、assets 一年 immutable，前端与接口同源免跨域。
+- 主域名切换：fund.v0710.top 由 GitHub Pages 改为 A 记录指向 129.225.186.19，签发独立 Let's Encrypt 证书（有效期至 2027-03-17），80 端口统一 301 到 https；fund-api.v0710.top 保留为备用入口，两个域名共用同一份前端与后端。
 
 - 增加腾讯同日净值核对、场内 ETF 单只延时主力净流入、独立行业涨跌榜和整榜回退。Stock SDK 2.5.0 按需加载。
 
