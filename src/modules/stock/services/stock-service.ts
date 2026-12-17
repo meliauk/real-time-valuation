@@ -13,7 +13,22 @@ import type { StockQuote } from '../stock-types'
 import { API_URLS, FUND_LOOP_CONFIG } from '@/config/constants'
 import { jsonpRequest, genCallbackName } from '@/shared/net/jsonp-main'
 import { secidFor } from '@/shared/market/secid'
+import { EM_MARKET_MAP } from '@/shared/market/em-market-map'
 import { normalizeStockCodeTencent } from '@/shared/net/tencent-codec'
+import { fetchTencentFullQuotes } from '@/shared/net/tencent-fetch'
+import type { StockMarket } from '@/shared/types/common-types'
+
+/**
+ * 由 secid 前缀反推市场，供 marketMap 缺失时判断腾讯兜底口径。
+ * @param secid 东财 secid（如 0.002475 / 116.00700 / 105.AAPL）
+ */
+function marketFromSecid(secid: string | null): StockMarket | undefined {
+  if (!secid) return undefined
+  if (secid.startsWith('1.') || secid.startsWith('0.')) return 'A'
+  if (secid.startsWith('116.')) return 'HK'
+  if (secid.startsWith('105.') || secid.startsWith('106.')) return 'US'
+  return undefined
+}
 
 /** 东财 push2 完整行情原始字段 */
 interface EmQuoteRaw {
@@ -88,6 +103,40 @@ export async function fetchFullStockQuotes(
       pbRatio: item?.f23 ?? undefined,
       emMarketCode: market,
     })
+  }
+  // 东财不可用（网关拦截/连接竞争）时用腾讯兜底，否则卡片只剩代码且所有字段为 --
+  const fallbackTargets: { raw: string; normalized: string; market: StockMarket }[] = []
+  for (const [raw, normalized] of codeToNormalized) {
+    const existing = result.get(raw)
+    if (existing && existing.price > 0) continue
+    const marketCode = marketMap?.get(raw) ?? marketMap?.get(normalized)
+    const market = (marketCode ? EM_MARKET_MAP[marketCode] : undefined)
+      ?? marketFromSecid(secidFor(normalized, marketCode))
+    if (market) fallbackTargets.push({ raw, normalized, market })
+  }
+  if (fallbackTargets.length > 0) {
+    const quotes = await fetchTencentFullQuotes(
+      fallbackTargets.map(t => ({ code: t.normalized, market: t.market })),
+    )
+    for (const target of fallbackTargets) {
+      const q = quotes.get(target.normalized)
+      if (!q) continue
+      result.set(target.raw, {
+        code: target.raw,
+        name: q.name,
+        price: q.price,
+        changeRate: q.changeRate,
+        changeAmount: q.changeAmount,
+        open: q.open,
+        high: q.high,
+        low: q.low,
+        turnover: q.turnover,
+        turnoverRate: q.turnoverRate,
+        peRatio: q.peRatio,
+        pbRatio: q.pbRatio,
+        emMarketCode: marketMap?.get(target.raw) ?? marketMap?.get(target.normalized),
+      })
+    }
   }
   return result
 }

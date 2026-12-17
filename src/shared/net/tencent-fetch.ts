@@ -164,6 +164,114 @@ export async function fetchTencentRealtimeBatch(
 }
 
 /**
+ * 腾讯报价完整字段（自选股卡片展示用）
+ */
+export interface TencentFullQuote {
+  /** 名称（A股/港股为中文，GBK 解码后） */
+  name: string
+  /** 现价 */
+  price: number
+  /** 昨收 */
+  prevClose: number
+  /** 涨跌幅（%） */
+  changeRate: number
+  /** 涨跌额 */
+  changeAmount: number
+  /** 今开 */
+  open?: number
+  /** 最高 */
+  high?: number
+  /** 最低 */
+  low?: number
+  /** 成交额（元） */
+  turnover?: number
+  /** 换手率（%） */
+  turnoverRate?: number
+  /** 市盈率（TTM） */
+  peRatio?: number
+  /** 市净率 */
+  pbRatio?: number
+}
+
+/**
+ * 腾讯 qt.gtimg 批量完整报价（东财 push2 不可用时的兜底源）。
+ *
+ * 字段位置（按 ~ split，A股）：3 现价、4 昨收、5 今开、31 涨跌额、32 涨跌%、
+ * 33 最高、34 最低、37 成交额(万)、38 换手率、39 市盈率TTM、46 市净率。
+ *
+ * @param entries [{code, market}] 仅 A/HK/US
+ * @param timeoutMs 超时时间
+ * @returns Map<归一化code, 完整报价>；取不到的股不写入
+ */
+export async function fetchTencentFullQuotes(
+  entries: { code: string; market: StockMarket }[],
+  timeoutMs: number = 5000,
+): Promise<Map<string, TencentFullQuote>> {
+  const result = new Map<string, TencentFullQuote>()
+  if (entries.length === 0) return result
+
+  const codeToEntry = new Map<string, { code: string; market: StockMarket }>()
+  const qParams: string[] = []
+  for (const entry of entries) {
+    const tCode = tencentQuoteCode(entry.code, entry.market)
+    codeToEntry.set(tCode, entry)
+    qParams.push(tCode)
+  }
+
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  let text = ''
+  try {
+    const resp = await fetch(`${TENCENT_URLS.QUOTE}${qParams.join(',')}`, { signal: ctrl.signal })
+    clearTimeout(timer)
+    if (!resp.ok) return result
+    const buf = await resp.arrayBuffer()
+    try {
+      text = new TextDecoder('gbk').decode(buf)
+    } catch {
+      text = new TextDecoder().decode(buf)
+    }
+  } catch {
+    clearTimeout(timer)
+    return result
+  }
+  if (!text) return result
+
+  const re = /v_([^=]+)="([^"]*)"/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    const entry = codeToEntry.get(m[1])
+    if (!entry) continue
+    const parts = m[2].split('~')
+    if (parts.length < 35) continue
+    /** 取指定下标的数字，非有限值返回 undefined */
+    const num = (index: number): number | undefined => {
+      const value = parseFloat(parts[index])
+      return Number.isFinite(value) ? value : undefined
+    }
+    const price = num(3)
+    const prevClose = num(4)
+    if (price == null || prevClose == null || prevClose <= 0) continue
+    const turnoverWan = num(37)
+    result.set(entry.code, {
+      name: extractStockName(parts, entry.market) || entry.code,
+      price,
+      prevClose,
+      changeRate: num(32) ?? Math.round((price - prevClose) / prevClose * 10000) / 100,
+      changeAmount: num(31) ?? Math.round((price - prevClose) * 100) / 100,
+      open: num(5),
+      high: num(33),
+      low: num(34),
+      turnover: turnoverWan == null ? undefined : turnoverWan * 10000,
+      turnoverRate: num(38),
+      peRatio: num(39),
+      pbRatio: parts.length > 46 ? num(46) : undefined,
+    })
+  }
+  return result
+}
+
+/**
  * 从腾讯报价 parts 提取股票名称。
  * @param parts 按 ~ split 的响应段
  * @param market 股票市场
