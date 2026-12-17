@@ -27,7 +27,7 @@ src/shared/
 | `worker-protocol.ts` | 主线程↔Worker 通信协议：`{id, type, payload}` 请求 / `{id, ok, data, err}` 响应 |
 | `worker-fetch.ts` | Worker 内 fetch 封装：超时、代理解析、错误识别（腾讯/Yahoo 通用） |
 
-> importScripts 路线已废弃（实测 NetworkError），Worker 内取数统一走 fetch。`worker-manager.ts` 是 5 板块并发的根基。详见 `plan/v2.0.md` 第二节。
+> importScripts 路线已废弃（实测 NetworkError），Worker 内取数统一走 fetch。`worker-manager.ts` 是 5 板块并发的根基。详见 `docs/history/v2.0.md` 第二节。
 
 ## net/ — 网络取数工具
 

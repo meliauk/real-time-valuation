@@ -82,7 +82,6 @@ export default defineConfig(({ command }) => {
       rollupOptions: {
         output: {
           manualChunks: {
-            'element-plus': ['element-plus'],
             'echarts': ['echarts', 'vue-echarts'],
             'vendor': ['vue', 'vue-router', 'pinia'],
           },

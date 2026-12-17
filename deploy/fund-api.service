@@ -1,0 +1,20 @@
+[Unit]
+Description=Fund data API
+After=network.target
+
+[Service]
+User=fund-api
+Group=fund-api
+WorkingDirectory=/srv/fund-api/current
+EnvironmentFile=/etc/fund-api.env
+ExecStart=/usr/bin/node --max-old-space-size=160 dist/main.js
+Restart=on-failure
+RestartSec=5
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

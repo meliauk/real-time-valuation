@@ -10,6 +10,8 @@
 </template>
 
 <script setup lang="ts">
+import { ElIcon } from 'element-plus/es/components/icon/index'
+import 'element-plus/es/components/icon/style/css'
 import { onMounted, onUnmounted } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 

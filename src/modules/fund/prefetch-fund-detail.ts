@@ -10,7 +10,7 @@
  *   两档预热：
  *     - 'view'：只拉详情路由 chunk（约 50KB，含详情页自身与几张小组件），开销很小；
  *     - 'full'：再顺手把 echarts 图表库（约 518KB）一起拉下来——弱网/省流量模式自动降级为 'view'。
- *   调用点：main.ts 首屏空闲预热（full）+ 基金列表鼠标悬停预热（full，鼠标移到行上即为强意图）。
+ *   调用点：main.ts 首屏空闲预热（view）+ 基金列表鼠标悬停预热（full，鼠标移到行上即为强意图）。
  *
  * 幂等：重复调用不会重复下载；失败复位标记，交给下次点击/悬停重试。
  */
@@ -70,7 +70,10 @@ function canPrefetchHeavyAssets(): boolean {
  * requestIdleCallback 不可用（Safari）时退化为纯 setTimeout。
  */
 export function schedulePreloadFundDetail(delayMs = 1200): void {
-  const run = (): void => preloadFundDetail('full')
+  const run = (): void => {
+    if (document.hidden || !canPrefetchHeavyAssets()) return
+    if (['', '#/', '#/pc'].includes(location.hash)) preloadFundDetail('view')
+  }
   const ric = (window as Window & {
     requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
   }).requestIdleCallback

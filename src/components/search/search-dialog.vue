@@ -90,9 +90,15 @@
 </template>
 
 <script setup lang="ts">
+import { ElDialog } from 'element-plus/es/components/dialog/index'
+import { ElInput } from 'element-plus/es/components/input/index'
+import { ElIcon } from 'element-plus/es/components/icon/index'
+import { ElMessage } from 'element-plus/es/components/message/index'
+import 'element-plus/es/components/dialog/style/css'
+import 'element-plus/es/components/input/style/css'
+import 'element-plus/es/components/icon/style/css'
 import { ref, computed, watch } from 'vue'
 import { Search, InfoFilled } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
 // 识图导入走 use-image-recognition composable（依赖 recognizeFundFromImage
 //   @/modules/ai/glm-vision、RecognizedFund/RecognitionStatus @/modules/ai/ai-types）。
 //   持仓板块类型适配后已无类型错误，识图导入已启用。

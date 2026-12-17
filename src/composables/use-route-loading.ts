@@ -13,7 +13,7 @@
  */
 
 import { ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import type { Router } from 'vue-router'
 
 /** 导航进行中（含懒加载 chunk 下载期） */

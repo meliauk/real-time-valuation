@@ -18,7 +18,7 @@
 2. **东财/Yahoo 取数源不同**：东财走腾讯 fetch（快、同步节流），Yahoo 走代理（慢、易限流）。拆开互不拖累。
 3. **Yahoo 不再拆**：受公共代理限流（并发×3 即全挂），单 Worker 内用并发槽控制。
 
-> 历史背景：初版拟用 importScripts 让东财 JSONP 进 Worker，实测 `NetworkError` 失败，改"腾讯 fetch 主源"路线。详见 `plan/v2.0.md` 第二节。
+> 历史背景：初版拟用 importScripts 让东财 JSONP 进 Worker，实测 `NetworkError` 失败，改"腾讯 fetch 主源"路线。详见 `docs/history/v2.0.md` 第二节。
 
 ---
 

@@ -1,16 +1,7 @@
 <template>
-  <!-- PC 首页：左中右三栏布局 -->
   <div class="pc-home">
-    <!-- 左栏 20%：指数行情列表 -->
-    <aside class="pc-left">
-      <IndexBarPC />
-    </aside>
-
-    <!-- 中栏 60%：搜索+刷新 + 仪表盘 + 基金列表 -->
-    <main class="pc-center">
-      <!-- 顶部工具栏 -->
-      <div class="pc-toolbar">
-        <SearchBar />
+    <DeskHeader>
+        <SearchBar ref="searchBar" />
         <button class="btn-refresh" :class="{ spinning: refreshing }" @click="manualRefresh" :disabled="refreshing" title="刷新估值">
           <svg class="refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="23 4 23 10 17 10" />
@@ -19,14 +10,17 @@
           </svg>
           <span class="countdown-text">{{ countdown }}s</span>
         </button>
-      </div>
-
-      <!-- 仪表盘 -->
-      <DashboardStats :stats="dashboardStats" :pc-mode="true" />
-
-      <!-- 基金列表 -->
-      <div class="pc-fund-list">
-        <FundList
+    </DeskHeader>
+    <div class="desk-layout">
+      <main class="pc-center">
+        <DashboardStats :stats="dashboardStats" :pc-mode="true" />
+        <section class="pc-fund-list">
+          <div class="book-head">
+            <h2>我的基金 <small>{{ sortedFundRows.length }}</small></h2>
+            <router-link to="/manage" v-if="sortedFundRows.length">管理基金</router-link>
+            <button v-if="sortedFundRows.length" @click="searchBar?.expand()">＋ 添加基金</button>
+          </div>
+        <FundList @add="searchBar?.expand()"
           :sorted-rows="sortedFundRows"
           :view-mode="viewMode"
           :sort-field="fundStore.sortField"
@@ -38,22 +32,26 @@
           @change-sort="handleSortChange"
           @clear-holdings="handleClearHoldings"
         />
-      </div>
-    </main>
-
-    <!-- 右栏 20%：板块排行 -->
-    <aside class="pc-right">
-      <SectorFull />
-    </aside>
+        </section>
+      </main>
+      <aside class="desk-side">
+        <IndexBarPC />
+        <section class="desk-sector">
+          <h2>基金与行业</h2>
+          <SectorFull />
+        </section>
+      </aside>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, watch, onActivated, onMounted, onUnmounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 
 import DashboardStats from '@/components/dashboard/dashboard-stats.vue'
 import FundList from '@/components/fund-list/fund-list.vue'
+import DeskHeader from '@/components/shared/desk-header.vue'
 import SearchBar from '@/components/search/search-bar.vue'
 import IndexBarPC from '@/components/market/index-bar-pc.vue'
 import SectorFull from '@/views/sector-full.vue'
@@ -63,6 +61,7 @@ import { useAutoRefresh } from '@/composables/use-auto-refresh'
 import { useCrossDay } from '@/composables/use-cross-day'
 import { confirm } from '@/composables/use-confirm'
 import { useCloudSync } from '@/composables/use-cloud-sync'
+import { useAutoSync } from '@/composables/use-auto-sync'
 import { useFundStore } from '@/modules/fund/fund-store'
 import { useHoldingStore } from '@/modules/holding/holding-store'
 import { useSettingsStore } from '@/modules/settings/settings-store'
@@ -72,8 +71,11 @@ import type { ViewMode, SortField, SortDirection } from '@/modules/fund/fund-typ
 const fundStore = useFundStore()
 const holdingStore = useHoldingStore()
 const settingsStore = useSettingsStore()
+const searchBar = ref<InstanceType<typeof SearchBar>>()
 const { sortedFundRows, dashboardStats, refreshData } = useFundData()
 const { maybePromptLoad } = useCloudSync()
+// 每日 17:00 后自动补推（在加载弹框处理完后再执行）
+const { maybeAutoSync } = useAutoSync()
 useAutoRefresh()
 useCrossDay()
 
@@ -123,8 +125,12 @@ onActivated(() => {
   if (fundStore.fundCodes.length > 0 && fundStore.valuationMap.size === 0) refreshData()
   stopCountdown()
   startCountdown()
-  // 延迟触发，避开启动公告等其它弹窗叠放
-  setTimeout(() => { void maybePromptLoad() }, 500)
+  // 延迟触发，避开启动公告等其它弹窗叠放；
+  // 先处理「是否加载云端数据」，完成后再执行每日 17:00 自动补推
+  setTimeout(async () => {
+    await maybePromptLoad()
+    void maybeAutoSync()
+  }, 500)
 })
 
 // ===== T+2 提示 =====
@@ -186,96 +192,3 @@ function handleSortChange(field: SortField, dir: SortDirection): void {
   fundStore.setSort(field, dir)
 }
 </script>
-
-<style scoped>
-.pc-home {
-  display: flex;
-  flex-direction: row;
-  height: 100vh;
-  height: 100dvh;
-  overflow: hidden;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm);
-}
-
-/* ===== 左栏 20% ===== */
-.pc-left {
-  width: 20%;
-  min-width: 180px;
-  max-width: 300px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* ===== 中栏 60% ===== */
-.pc-center {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-  overflow: hidden;
-}
-
-/* 顶部工具栏 */
-.pc-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-xs) var(--spacing-md);
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-default);
-  flex-shrink: 0;
-}
-.pc-toolbar > :first-child {
-  flex: 1;
-}
-
-/* 基金列表区域 */
-.pc-fund-list {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-/* 刷新按钮 */
-.btn-refresh {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-default);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: var(--font-xs);
-  transition: all var(--transition-fast);
-  white-space: nowrap;
-}
-.btn-refresh:hover {
-  border-color: var(--color-primary);
-  color: var(--color-primary-light);
-  background: var(--color-primary-glow);
-}
-.btn-refresh:disabled { opacity: 0.6; cursor: not-allowed; }
-
-.refresh-icon { flex-shrink: 0; transition: transform 0.6s ease; }
-.btn-refresh.spinning .refresh-icon { animation: spin 0.8s linear infinite; }
-@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-
-.countdown-text { font-variant-numeric: tabular-nums; min-width: 28px; text-align: right; }
-
-/* ===== 右栏 20% ===== */
-.pc-right {
-  width: 20%;
-  min-width: 220px;
-  max-width: 320px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-</style>

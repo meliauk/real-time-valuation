@@ -5,14 +5,15 @@
   监听页面可见性变化触发跨日检测；监听设置开关 reduceMotion/glassEffect。
 -->
 <template>
-  <div id="app" class="app-layout">
+  <div id="app" class="app-layout" :class="{ 'desk-page secondary-desk': sharedDesktop }">
     <!-- 路由加载进度条：懒加载路由 chunk 下载期间的可见反馈。
          没有它时，慢网下首次点击基金行的表现是"点了完全没反应"（URL 与视图都不变）。 -->
     <transition name="route-progress">
       <div v-if="routeLoading" class="route-progress"><span class="route-progress-bar"></span></div>
     </transition>
 
-    <main class="app-main">
+    <DeskHeader v-if="sharedDesktop" />
+    <main class="app-main" :class="{ 'full-view': isFullscreenView }">
       <router-view v-slot="{ Component }">
         <transition name="route-fade" mode="default">
           <keep-alive :max="6">
@@ -55,8 +56,10 @@
 </template>
 
 <script setup lang="ts">
+import { useBreakpoint } from '@/composables/use-breakpoint'
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import DeskHeader from '@/components/shared/desk-header.vue'
 import BottomNav from '@/components/shared/bottom-nav.vue'
 import PageMarquee from '@/components/shared/page-marquee.vue'
 import ConfirmModal from '@/components/shared/confirm-modal.vue'
@@ -100,7 +103,17 @@ function closeStartupNotice(): void {
 
 /* 全屏视图：隐藏底部导航栏与跑马灯，不保留底部留白。
    登录/注册页全屏沉浸，与基金详情页同处理。 */
+const { isDesktop } = useBreakpoint()
+const router = useRouter()
+const sharedDesktop = computed(() => isDesktop.value && !['/', '/pc', '/market', '/mine'].includes(route.path))
+
+watch(isDesktop, desktop => {
+  if (route.path !== '/' && route.path !== '/pc') return
+  void router.replace({ path: desktop ? '/pc' : '/', query: route.query, hash: route.hash })
+})
+
 const isFullscreenView = computed(() =>
+  isDesktop.value ||
   route.path === '/pc' ||
   route.path === '/login' || route.path === '/register' ||
   route.path === '/news/detail' || route.path.startsWith('/fund/'),
@@ -182,7 +195,11 @@ watch(() => settingsStore.enableGlassEffect, (enabled) => {
   padding-bottom: 0;
 }
 /* PC 三栏布局：去掉移动端宽度限制与底部留白 */
-.app-layout:has(.pc-home) .app-main {
+.app-main.full-view {
+  padding-bottom: 0;
+}
+.app-layout.secondary-desk .app-main,
+.app-layout:has(.pc-home, .desk-page) .app-main {
   max-width: none;
   padding-bottom: 0;
 }

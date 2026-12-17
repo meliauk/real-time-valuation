@@ -1,3 +1,5 @@
+> 历史资料，仅供追溯。当前运行配置及文档见[项目首页](../../README.md)。
+
 <br/>
 <div align="center">
   <h1>
@@ -7,7 +9,7 @@
     Real-time Fund Valuation &nbsp;·&nbsp; Global Market Tracking &nbsp;·&nbsp; Financial News Aggregation
   </p>
   <p>
-    <a href="README.md">中文</a>&nbsp;|&nbsp;<b>English</b>
+    <a href="../../README.md">中文</a>&nbsp;|&nbsp;<b>English</b>
   </p>
   <a href="https://L-newbie.github.io/real-time-valuation/">
     <img src="https://img.shields.io/badge/🚀_Live_Demo-Click_to_Visit-6366f1?style=for-the-badge&logo=github&logoColor=white&labelColor=1e293b" />

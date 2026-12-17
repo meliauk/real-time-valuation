@@ -1,0 +1,34 @@
+export function config(env: NodeJS.ProcessEnv) {
+  function integer(key: string, fallback: number, min = 1, max = 65535) {
+    const n = Number(env[key] ?? fallback)
+    if (!Number.isInteger(n) || n < min || n > max) throw Error('Invalid ' + key)
+    return n
+  }
+  if (env.NODE_ENV && !['development','test','production'].includes(env.NODE_ENV)) throw Error('Invalid NODE_ENV')
+  const production = env.NODE_ENV === 'production'
+  const mode = env.DATA_MODE ?? (production ? 'disabled' : 'mock')
+  if (!['mock','supabase','disabled'].includes(mode) || (production && mode === 'mock')) {
+    throw Error('Invalid DATA_MODE for this environment')
+  }
+  const origin = env.FRONTEND_ORIGIN ?? (production ? 'https://fund.v0710.top' : 'http://127.0.0.1:18595')
+  if (new URL(origin).origin !== origin || (production && !origin.startsWith('https://'))) throw Error('Invalid FRONTEND_ORIGIN')
+  const url = env.SUPABASE_URL ?? ''
+  const key = env.SUPABASE_KEY ?? ''
+  if (mode === 'supabase' && (!key.startsWith('sb_secret_') || !url.startsWith('https://') || new URL(url).origin !== url)) {
+    throw Error('Expected Supabase HTTPS origin and server secret key')
+  }
+  if (env.REDIS_ENABLED && !['true','false'].includes(env.REDIS_ENABLED)) throw Error('Invalid REDIS_ENABLED')
+  const redis = env.REDIS_ENABLED === 'true'
+  if (production && redis && !env.REDIS_PASSWORD) throw Error('Missing REDIS_PASSWORD')
+  // Redis 主机地址：默认本机回环，跨服务器部署时填对端地址
+  const redisHost = env.REDIS_HOST ?? '127.0.0.1'
+  if (!/^[A-Za-z0-9.:-]{1,253}$/.test(redisHost)) throw Error('Invalid REDIS_HOST')
+  const hot = [...new Set((env.HOT_FUNDS || '').split(',').map(s => s.trim()).filter(Boolean))]
+  if (hot.length > 100 || hot.some(c => !/^\d{6}$/.test(c))) throw Error('Invalid HOT_FUNDS')
+  return {
+    production, mode, origin, url, key, hot, redis,
+    port: integer('API_PORT', 3000), redisPort: integer('REDIS_PORT', 6379), redisHost,
+    password: env.REDIS_PASSWORD, interval: integer('REFRESH_SECONDS', 120, 60, 86400) * 1000,
+  }
+}
+export type Config = ReturnType<typeof config>

@@ -20,10 +20,11 @@
 import type { FundValuation } from '@/modules/fund/fund-types'
 import { FUND_VALUATION_CONFIG } from '@/config/constants'
 import { isValidFundCode } from '@/shared/utils/validation'
+import { confirmedNav } from './nav-api'
 import { fetchFundgz } from './fundgz-fetch'
 import { fetchLsjzRealData, type LsjzRealData } from './lsjz-fetch'
 import { detectDelayDays } from './fund-type'
-import { getPreviousNTradingDay, getPreviousTradingDay, getTodayStr } from './cn-trading-day'
+import { getPreviousNTradingDay, getPreviousTradingDay, getTodayStr, isFundDay } from './cn-trading-day'
 import type { FundTypeAndName } from '@/modules/fund/catalog/fund-code-catalog'
 
 /** 基金类型+名称取数回调（由 catalog 注入：从基金目录/搜索同时取类型字符串和名称，带缓存） */
@@ -42,11 +43,15 @@ export async function getFundValuation(
   if (!isValidFundCode(fundCode)) return null
 
   // 三路并发
-  const [gzResult, lsjzResult, typeAndName] = await Promise.all([
+  const [estimate, lsjzResult, typeAndName] = await Promise.all([
     fetchFundgz(fundCode),
-    fetchLsjzRealData(fundCode),
+    confirmedNav(fundCode, fetchLsjzRealData(fundCode)),
     getFundType(fundCode),
   ])
+
+  // 当天无新估算时，不能用昨天的时间戳将昨天净值确认为今日数据。
+  const target = isFundDay(fundCode) ? getTodayStr() : getPreviousTradingDay(undefined, fundCode)
+  const gzResult = estimate?.gztime?.slice(0, 10) === target ? estimate : null
 
   // 两者都失败
   if (!gzResult && !lsjzResult) return null
@@ -59,7 +64,7 @@ export async function getFundValuation(
   const delayDays = detectDelayDays(typeAndName.fundType)
 
   // 构建基础 result：fundgz 成功用估算数据，失败时仅从 lsjz 填充 dwjz/jzrq
-  // gszzl/gz 设0：无估算数据时不显示过期涨跌，UI 直接显示0
+  // 保留数字字段兼容旧缓存，缺失状态独立标记。
   const result: FundValuation = gzResult
     ? { ...gzResult, isEstimated: true }
     : {
@@ -69,6 +74,7 @@ export async function getFundValuation(
         gz: 0,
         dwjz: lsjzResult ? lsjzResult.dwjz : 0,
         gszzl: 0,
+        rateMissing: true,
         jzrq: lsjzResult?.jzrq ?? '',
         isEstimated: true,
       }
@@ -85,6 +91,7 @@ export async function getFundValuation(
   // 合并 lsjz 确认数据
   if (lsjzResult) {
     mergeLsjzConfirmation(result, lsjzResult, delayDays)
+    if (!result.isEstimated) result.rateSource = result.rateMissing ? undefined : lsjzResult.rateSource
   }
   return result
 }
@@ -96,7 +103,7 @@ function fillPrevConfirmedNav(
   delayDays: 1 | 2,
 ): void {
   // T+1=前1个交易日，T+2=前2个交易日
-  const cutoffDate = getPreviousNTradingDay(delayDays)
+  const cutoffDate = getPreviousNTradingDay(delayDays, undefined, result.fundcode)
   if (lsjzResult?.recentNavs?.length) {
     const recent = lsjzResult.recentNavs // 升序
     // 找 ≤ cutoffDate 的最新一条
@@ -106,14 +113,7 @@ function fillPrevConfirmedNav(
     }
     if (idx >= 0 && recent[idx].nav > 0) {
       result.prevConfirmedNav = recent[idx].nav
-      // 配套涨跌：优先官方 growth，缺失自算截2位
-      if (Number.isFinite(recent[idx].growth)) {
-        result.prevConfirmedGszzl = recent[idx].growth ?? 0
-      } else if (idx >= 1 && recent[idx - 1].nav > 0) {
-        result.prevConfirmedGszzl = Math.round(((recent[idx].nav - recent[idx - 1].nav) / recent[idx - 1].nav * 100) * 100) / 100
-      } else {
-        result.prevConfirmedGszzl = 0
-      }
+      result.prevConfirmedGszzl = recent[idx].growth ?? undefined
       return
     }
   }
@@ -132,10 +132,11 @@ function mergeLsjzConfirmation(
 ): void {
   if (delayDays === 2) {
     // T+2：lsjz.jzrq >= 上一交易日 → 确认净值已出（滞后2个交易日）
-    const prevTradingDay = getPreviousTradingDay()
+    const prevTradingDay = getPreviousTradingDay(undefined, result.fundcode)
     if (lsjzResult.jzrq >= prevTradingDay) {
       result.dwjz = lsjzResult.dwjz
-      result.gszzl = lsjzResult.gszzl
+      result.gszzl = lsjzResult.gszzl ?? 0
+      result.rateMissing = lsjzResult.gszzl == null
       result.gz = lsjzResult.gz
       result.jzrq = lsjzResult.jzrq
       result.isEstimated = false
@@ -144,28 +145,23 @@ function mergeLsjzConfirmation(
       // T+2 确认数据未出：仅更新确认净值 dwjz/jzrq，保留估算 gszzl/gz
       result.dwjz = lsjzResult.dwjz
       result.jzrq = lsjzResult.jzrq
-      result.confirmedGszzl = lsjzResult.gszzl // 留作成本价回算
+      result.confirmedGszzl = lsjzResult.gszzl ?? undefined // 留作成本价回算
     }
     // fundgz 有盘中估值时 gszzl/gz 保留；fundgz 失败时 gszzl=0/gz=0
   } else {
-    // T+1：判断真实净值是否已出
-    //   fundgz 成功时：jzrq >= gzDate → 确认数据已出，覆盖估算
-    //   fundgz 失败时：gzDate 为空，用 jzrq >= today 判断当天确认数据是否已出
-    const gzDate = result.gztime?.substring(0, 10)
-    const today = getTodayStr()
-    const isConfirmed = gzDate
-      ? lsjzResult.jzrq >= gzDate
-      : lsjzResult.jzrq >= today
+    const target = isFundDay(result.fundcode) ? getTodayStr() : getPreviousTradingDay(undefined, result.fundcode)
+    const isConfirmed = lsjzResult.jzrq === target
     if (isConfirmed) {
       result.dwjz = lsjzResult.dwjz
-      result.gszzl = lsjzResult.gszzl
+      result.gszzl = lsjzResult.gszzl ?? 0
+      result.rateMissing = lsjzResult.gszzl == null
       result.gz = lsjzResult.gz
       result.jzrq = lsjzResult.jzrq
       result.isEstimated = false
     } else {
       result.dwjz = lsjzResult.dwjz
       result.jzrq = lsjzResult.jzrq
-      result.confirmedGszzl = lsjzResult.gszzl // 留作成本价回算
+      result.confirmedGszzl = lsjzResult.gszzl ?? undefined // 留作成本价回算
     }
   }
 }
@@ -183,16 +179,18 @@ export async function batchGetValuation(
   const result = new Map<string, FundValuation>()
   if (fundCodes.length === 0) return result
 
-  const concurrency = FUND_VALUATION_CONFIG.BATCH_CONCURRENCY
-  for (let i = 0; i < fundCodes.length; i += concurrency) {
-    const batch = fundCodes.slice(i, i + concurrency)
-    const settled = await Promise.allSettled(batch.map((code) => getFundValuation(code, getFundType)))
-    for (let j = 0; j < settled.length; j++) {
-      const r = settled[j]
-      if (r.status === 'fulfilled' && r.value) {
-        result.set(batch[j], r.value)
-      }
+  // 任一请求结束便补入下一只，慢接口只占自己的一条并发通道。
+  const codes = [...new Set(fundCodes)]
+  let cursor = 0
+  async function consume(): Promise<void> {
+    while (cursor < codes.length) {
+      const code = codes[cursor++]
+      try {
+        const valuation = await getFundValuation(code, getFundType)
+        if (valuation) result.set(code, valuation)
+      } catch { /* 单只失败时继续处理队列 */ }
     }
   }
+  await Promise.all(Array.from({ length: Math.min(codes.length, FUND_VALUATION_CONFIG.BATCH_CONCURRENCY) }, consume))
   return result
 }

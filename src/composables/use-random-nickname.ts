@@ -65,7 +65,7 @@ function collectFingerprint(): string {
 function generate(): StoredUser {
   const seed = hashStr(collectFingerprint())
   const adj = ADJECTIVES[seed % ADJECTIVES.length]
-  const noun = NOUNS[(seed >> 8) % NOUNS.length]
+  const noun = NOUNS[(seed >>> 8) % NOUNS.length]
   const nickname = `${adj}${noun}`
   return {
     nickname,
@@ -82,7 +82,7 @@ export function useRandomNickname() {
   if (cached) return { user: ref<RandomUser>(cached) }
 
   const stored = loadJSON<StoredUser | null>(STORAGE_KEYS.RANDOM_NICKNAME, null)
-  if (stored && stored.nickname && stored.color) {
+  if (stored && stored.nickname && !stored.nickname.includes('undefined') && stored.color) {
     cached = { nickname: stored.nickname, color: stored.color, initial: stored.initial || stored.nickname.charAt(0) }
   } else {
     const generated = generate()

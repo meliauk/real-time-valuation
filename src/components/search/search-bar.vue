@@ -11,7 +11,7 @@
               <input
                 ref="expandedInputRef"
                 v-model="searchKeyword"
-                placeholder=""
+                placeholder="输入基金名称或代码"
                 class="expanded-search-input"
                 @keydown.escape="collapse"
               />
@@ -89,7 +89,7 @@
     <div v-if="settingsStore.showSearchGlow" class="search-glow"></div>
     <div class="search-input-wrap">
       <el-icon class="search-icon" :size="16"><Search /></el-icon>
-      <span class="search-placeholder"></span>
+      <span class="search-placeholder">搜索基金名称或代码</span>
       <div class="divider"></div>
       <button class="camera-btn" title="识图导入">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -103,9 +103,11 @@
 </template>
 
 <script setup lang="ts">
+import { ElIcon } from 'element-plus/es/components/icon/index'
+import { ElMessage } from 'element-plus/es/components/message/index'
+import 'element-plus/es/components/icon/style/css'
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { Search, Close } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
 // 识图导入走 use-image-recognition composable（依赖 recognizeFundFromImage
 //   @/modules/ai/glm-vision、RecognizedFund/RecognitionStatus @/modules/ai/ai-types）。
 //   持仓板块类型适配后已无类型错误，识图导入已启用。
@@ -271,6 +273,7 @@ function handleSelect(item: SearchResult): void {
   }
   collapse()
 }
+defineExpose({ expand })
 </script>
 
 <style scoped>

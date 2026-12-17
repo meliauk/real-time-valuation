@@ -43,6 +43,8 @@
 </template>
 
 <script setup lang="ts">
+import { ElDialog } from 'element-plus/es/components/dialog/index'
+import 'element-plus/es/components/dialog/style/css'
 /**
  * 任务管理面板 - 查看/取消/删除定时任务
  * 任务创建功能在首页操作栏中触发

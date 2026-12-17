@@ -2,7 +2,7 @@
   <div class="settings-page">
     <!-- 顶部导航：返回按钮 + 标题 + 恢复默认 -->
     <header class="settings-header glass-card">
-      <button class="back-btn" @click="router.back()">
+      <button class="back-btn" @click="back">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="15 18 9 12 15 6"/>
         </svg>
@@ -14,103 +14,24 @@
           <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
           <path d="M3 3v5h5" />
         </svg>
+        <span>恢复默认</span>
       </button>
     </header>
 
     <!-- 可滚动主体：各板块设置入口 -->
     <div class="settings-body">
-      <section class="entry-list glass-card">
-        <button class="entry-item" @click="go('/settings/appearance')">
-          <span class="entry-icon" style="color: var(--color-primary-light)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="5" />
-              <line x1="12" y1="1" x2="12" y2="3" />
-              <line x1="12" y1="21" x2="12" y2="23" />
-              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-              <line x1="1" y1="12" x2="3" y2="12" />
-              <line x1="21" y1="12" x2="23" y2="12" />
-              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-            </svg>
+      <nav class="entry-list glass-card" aria-label="设置分类">
+        <RouterLink v-for="item in entries" :key="item.path" class="entry-item" :to="'/settings/' + item.path">
+          <span class="entry-icon" :style="{ color: item.color }">
+            <component :is="item.icon" width="24" height="24" aria-hidden="true" />
           </span>
           <span class="entry-text">
-            <span class="entry-label">外观与视觉</span>
-            <span class="entry-desc">主题、动画、跑马灯、毛玻璃</span>
+            <span class="entry-label">{{ item.label }}</span>
+            <span class="entry-desc">{{ item.desc }}</span>
           </span>
-          <svg class="entry-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
-        </button>
-
-        <button class="entry-item" @click="go('/settings/fund')">
-          <span class="entry-icon" style="color: var(--color-primary-light)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="7" height="7" rx="1" />
-              <rect x="14" y="3" width="7" height="7" rx="1" />
-              <rect x="3" y="14" width="7" height="7" rx="1" />
-              <rect x="14" y="14" width="7" height="7" rx="1" />
-            </svg>
-          </span>
-          <span class="entry-text">
-            <span class="entry-label">基金页</span>
-            <span class="entry-desc">估值自动刷新、间隔、经理变更检测</span>
-          </span>
-          <svg class="entry-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
-        </button>
-
-        <button class="entry-item" @click="go('/settings/stock')">
-          <span class="entry-icon" style="color: var(--color-rise)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
-              <polyline points="17 6 23 6 23 12" />
-            </svg>
-          </span>
-          <span class="entry-text">
-            <span class="entry-label">股票页</span>
-            <span class="entry-desc">自选股自动刷新与间隔</span>
-          </span>
-          <svg class="entry-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
-        </button>
-
-        <button class="entry-item" @click="go('/settings/news')">
-          <span class="entry-icon" style="color: var(--color-primary-light)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-            </svg>
-          </span>
-          <span class="entry-text">
-            <span class="entry-label">资讯页</span>
-            <span class="entry-desc">资讯刷新、海外源、间隔</span>
-          </span>
-          <svg class="entry-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
-        </button>
-
-        <button class="entry-item" @click="go('/settings/sector')">
-          <span class="entry-icon" style="color: var(--color-primary-light)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="7" height="7" rx="1" />
-              <rect x="14" y="3" width="7" height="7" rx="1" />
-              <rect x="3" y="14" width="7" height="7" rx="1" />
-              <rect x="14" y="14" width="7" height="7" rx="1" />
-            </svg>
-          </span>
-          <span class="entry-text">
-            <span class="entry-label">板块页</span>
-            <span class="entry-desc">板块自动刷新与间隔</span>
-          </span>
-          <svg class="entry-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
-        </button>
-      </section>
+          <ArrowRight class="entry-arrow" width="16" height="16" aria-hidden="true" />
+        </RouterLink>
+      </nav>
     </div>
 
     <!-- 恢复默认确认弹窗 -->
@@ -129,6 +50,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Monitor, TrendCharts, DataLine, Reading, Grid, Histogram, Coin, InfoFilled, ArrowRight } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { useSettingsStore } from '@/modules/settings/settings-store'
 import ConfirmModal from '@/components/shared/confirm-modal.vue'
@@ -137,8 +59,20 @@ const router = useRouter()
 const settingsStore = useSettingsStore()
 const showResetConfirm = ref(false)
 
-function go(path: string): void {
-  router.push(path)
+const entries = [
+  { path: 'appearance', label: '外观与视觉', desc: '主题、动画与毛玻璃效果', icon: Monitor, color: 'var(--color-primary)' },
+  { path: 'fund', label: '基金页', desc: '估值刷新与基金经理变更提醒', icon: TrendCharts, color: '#0eaa92' },
+  { path: 'stock', label: '股票页', desc: '自选股票自动刷新与间隔', icon: DataLine, color: '#8874ed' },
+  { path: 'indices', label: '指数选择', desc: '选择看板展示的市场指数', icon: Histogram, color: '#df8b2a' },
+  { path: 'news', label: '资讯页', desc: '资讯刷新与海外资讯来源', icon: Reading, color: '#388ce8' },
+  { path: 'sector', label: '板块页', desc: '板块行情自动刷新与间隔', icon: Grid, color: '#0eaa92' },
+  { path: 'data', label: '数据管理', desc: '账号同步与本地数据清理', icon: Coin, color: '#8874ed' },
+  { path: 'about', label: '关于', desc: '版本、数据来源与免责声明', icon: InfoFilled, color: 'var(--color-primary)' },
+]
+
+function back() {
+  if (window.history.state?.back) router.back()
+  else void router.replace('/mine')
 }
 
 function executeResetDefaults(): void {
@@ -296,5 +230,49 @@ function executeResetDefaults(): void {
 @media (max-width: 767px) {
   .settings-page { padding: var(--spacing-sm); }
   .settings-header { padding: var(--spacing-sm) var(--spacing-md); }
+}
+.entry-item { text-decoration: none; min-width: 0; }
+.entry-icon { width: 40px; height: 40px; background: color-mix(in srgb, currentColor 10%, transparent); border-radius: 12px; }
+.reset-icon-btn span { display: none; }
+@media (min-width: 1024px) {
+  .settings-page .settings-header.glass-card {
+    padding: 6px 0;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+    backdrop-filter: none;
+  }
+  .settings-header .back-btn { display: none; }
+  .settings-header .settings-title { font-size: 26px; text-align: left; }
+  .reset-icon-btn { width: auto; padding: 0 14px; gap: 8px; color: var(--text-secondary); background: var(--paper); border-color: var(--panel-line); }
+  .reset-icon-btn span { display: inline; }
+  .reset-icon-btn:hover { color: var(--color-primary); background: var(--paper); border-color: currentColor; box-shadow: none; }
+  .settings-body .entry-list.glass-card {
+    display: grid;
+    grid-template-columns: repeat(4,minmax(0,1fr));
+    gap: 18px;
+    padding: 2px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .settings-page .entry-list .entry-item {
+    position: relative;
+    padding: 24px;
+    border: 1px solid var(--panel-line);
+    border-radius: 18px;
+    box-shadow: var(--lift);
+    background: var(--paper);
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 22px;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .settings-page .entry-list .entry-item:hover { border-color: var(--color-primary); box-shadow: 0 6px 16px #1642a00c; }
+  .settings-page .entry-item .entry-arrow { position: absolute; top: 40px; right: 22px; }
+  .settings-page .entry-item .entry-text { gap: 7px; }
+  .settings-page .entry-item .entry-label { font-size: 18px; }
+  .settings-page .entry-item .entry-desc { font-size: 13px; line-height: 1.6; }
 }
 </style>

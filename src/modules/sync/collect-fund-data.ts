@@ -6,7 +6,7 @@
  */
 
 import { STORAGE_KEYS } from '@/config/constants'
-import { loadJSON, loadString, saveJSON, saveString } from '@/shared/cache/local-storage-io'
+import { loadJSON, loadString, scopedKey } from '@/shared/cache/local-storage-io'
 
 /** 需要收集的 JSON 型缓存键（用 loadJSON 解析，值为 null 表示不存在则跳过） */
 const JSON_KEYS = [
@@ -64,20 +64,26 @@ export function collectFundData(): Record<string, unknown> {
   return payload
 }
 
-/**
- * 把云端 data 大 JSON 还原写回 localStorage（一键加载/换设备恢复用）。
- * 只写 collectFundData 收集过的键，忽略 _syncMeta 等元信息。
- * 注意：写回 localStorage 后内存中的 store 不会自动感知，调用方需 reload 页面使数据生效。
- * @param data 云端 data（由 loadUserConfig 读取）
- */
-export function restoreFundData(data: Record<string, unknown> | null | undefined): void {
-  if (!data || typeof data !== 'object') return
-  for (const key of JSON_KEYS) {
-    const v = data[key]
-    if (v !== undefined && v !== null) saveJSON(key, v)
+// 只还原白名单。备份无法写入时停止，避免配额不足造成半份持仓。
+export function restoreFundData(data: Record<string, unknown>) {
+  const keys = [...JSON_KEYS, ...STRING_KEYS]
+  if (!data || !keys.some(key => data[key] != null)) throw Error('空快照')
+  for (const key of [STORAGE_KEYS.FUND_CODES, STORAGE_KEYS.HOLDINGS, STORAGE_KEYS.HOLDING_ACTIONS, STORAGE_KEYS.PENDING_ACTIONS]) {
+    if (data[key] != null && !Array.isArray(data[key])) throw Error('快照格式错误')
   }
-  for (const key of STRING_KEYS) {
-    const v = data[key]
-    if (v !== undefined && v !== null) saveString(key, String(v))
+  const previous = keys.map(key => [scopedKey(key), localStorage.getItem(scopedKey(key))] as const)
+  localStorage.setItem(scopedKey('before-restore'), JSON.stringify(collectFundData()))
+  try {
+    for (const key of keys) localStorage.removeItem(scopedKey(key))
+    for (const key of JSON_KEYS) {
+      if (data[key] != null) localStorage.setItem(scopedKey(key), JSON.stringify(data[key]))
+    }
+    for (const key of STRING_KEYS) {
+      if (data[key] != null) localStorage.setItem(scopedKey(key), String(data[key]))
+    }
+  } catch (error) {
+    for (const key of keys) localStorage.removeItem(scopedKey(key))
+    for (const [key,value] of previous) if (value != null) localStorage.setItem(key,value)
+    throw error
   }
 }

@@ -1,3 +1,5 @@
+> 历史资料，仅供追溯。当前运行配置及文档见[项目首页](../../README.md)。
+
 # Supabase 数据库文档
 
 > 项目：meliaukProject（实时估值）

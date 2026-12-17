@@ -128,7 +128,8 @@ function onIframeError(): void {
 }
 
 function goBack(): void {
-  router.back()
+  if (window.history.state?.back) router.back()
+  else void router.replace('/market')
 }
 </script>
 
@@ -250,4 +251,15 @@ function goBack(): void {
   color: var(--text-muted);
   font-size: var(--font-sm);
 }
+
+.news-header .header-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 1024px) {
+  .news-page .news-header { padding: 14px 22px; }
+  .news-header .header-title { font-size: 18px; }
+  .news-iframe { border-radius: 16px; }
+}
+@media (max-width: 767px) {
+  .news-header { gap: 4px; padding-inline: 6px; }
+}
+
 </style>

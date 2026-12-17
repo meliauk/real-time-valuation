@@ -3,29 +3,9 @@
   <div class="home-page">
     <!-- 顶部导航栏 -->
     <header class="header glass-card">
-      <div class="header-left">
-        <div class="logo-icon">
-          <svg width="28" height="28" viewBox="0 0 100 100" fill="none">
-            <ellipse cx="50" cy="60" rx="35" ry="30" fill="#ef4444"/>
-            <ellipse cx="50" cy="65" rx="22" ry="20" fill="#fca5a5"/>
-            <circle cx="50" cy="32" r="18" fill="#ef4444"/>
-            <circle cx="44" cy="29" r="5" fill="white"/>
-            <circle cx="44" cy="29" r="2.5" fill="#1e293b"/>
-            <circle cx="56" cy="29" r="5" fill="white"/>
-            <circle cx="56" cy="29" r="2.5" fill="#1e293b"/>
-            <polygon points="50,36 46,40 54,40" fill="#f97316"/>
-            <path d="M38 22 Q42 8 46 20 Q48 6 52 20 Q56 8 60 22" fill="#dc2626" stroke="#dc2626" stroke-width="1"/>
-            <ellipse cx="30" cy="58" rx="14" ry="10" fill="#dc2626" transform="rotate(-15 30 58)"/>
-            <line x1="42" y1="88" x2="38" y2="96" stroke="#f97316" stroke-width="3" stroke-linecap="round"/>
-            <line x1="42" y1="88" x2="46" y2="96" stroke="#f97316" stroke-width="3" stroke-linecap="round"/>
-            <line x1="58" y1="88" x2="54" y2="96" stroke="#f97316" stroke-width="3" stroke-linecap="round"/>
-            <line x1="58" y1="88" x2="62" y2="96" stroke="#f97316" stroke-width="3" stroke-linecap="round"/>
-          </svg>
-        </div>
-        <h1 class="logo">基攻宝</h1>
-      </div>
+      <FundBrand />
       <div class="header-right">
-        <SearchBar />
+        <SearchBar ref="searchBar" />
         <button class="btn-refresh" :class="{ spinning: refreshing }" @click="manualRefresh" :disabled="refreshing" title="刷新估值">
           <svg class="refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="23 4 23 10 17 10" />
@@ -40,9 +20,11 @@
     <!-- 仪表盘统计 -->
     <DashboardStats :stats="dashboardStats" />
 
-    <!-- 基金列表（可滚动区域） -->
+    <div class="book-head"><h2>我的基金 <small>{{ sortedFundRows.length }}</small></h2>
+      <router-link to="/manage" v-if="sortedFundRows.length">管理</router-link>
+    </div>
     <div class="fund-list-scroll">
-      <FundList
+      <FundList @add="searchBar?.expand()"
         :sorted-rows="sortedFundRows"
         :view-mode="viewMode"
         :sort-field="fundStore.sortField"
@@ -62,10 +44,11 @@
 
 <script setup lang="ts">
 import { ref, watch, onActivated, onMounted, onUnmounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 
 import DashboardStats from '@/components/dashboard/dashboard-stats.vue'
 import FundList from '@/components/fund-list/fund-list.vue'
+import FundBrand from '@/components/shared/fund-brand.vue'
 import SearchBar from '@/components/search/search-bar.vue'
 import IndexBar from '@/components/market/index-bar.vue'
 
@@ -75,6 +58,7 @@ import { useCrossDay } from '@/composables/use-cross-day'
 import { useClockTick } from '@/composables/use-clock-tick'
 import { confirm } from '@/composables/use-confirm'
 import { useCloudSync } from '@/composables/use-cloud-sync'
+import { useAutoSync } from '@/composables/use-auto-sync'
 import { useFundStore } from '@/modules/fund/fund-store'
 import { useHoldingStore } from '@/modules/holding/holding-store'
 import { useSettingsStore } from '@/modules/settings/settings-store'
@@ -86,6 +70,7 @@ import type { ViewMode, SortField, SortDirection } from '@/modules/fund/fund-typ
 const fundStore = useFundStore()
 const holdingStore = useHoldingStore()
 const settingsStore = useSettingsStore()
+const searchBar = ref<InstanceType<typeof SearchBar>>()
 const { sortedFundRows, dashboardStats, refreshData } = useFundData()
 useAutoRefresh()
 useCrossDay()
@@ -95,6 +80,8 @@ useClockTick()
 
 // 云端数据加载弹框（首页进入时，已登录且未询问过才弹一次）
 const { maybePromptLoad } = useCloudSync()
+// 每日 17:00 后自动补推（在加载弹框处理完后再执行，避免与弹框竞争）
+const { maybeAutoSync } = useAutoSync()
 
 // ===== 手动刷新 =====
 const refreshing = ref(false)
@@ -137,8 +124,12 @@ onActivated(() => {
   if (fundStore.fundCodes.length > 0 && fundStore.valuationMap.size === 0) refreshData()
   stopCountdown()
   startCountdown()
-  // 延迟触发，避开 App.vue 启动公告弹窗，避免两层弹窗叠放
-  setTimeout(() => { void maybePromptLoad() }, 500)
+  // 延迟触发，避开 App.vue 启动公告弹窗，避免两层弹窗叠放；
+  // 先处理「是否加载云端数据」，完成后再执行每日 17:00 自动补推
+  setTimeout(async () => {
+    await maybePromptLoad()
+    void maybeAutoSync()
+  }, 500)
 })
 
 // ===== T+2 提示（已去除弹窗，仅重置状态避免残留） =====

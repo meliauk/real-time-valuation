@@ -1,6 +1,8 @@
 <template>
   <!-- 我的页 - 用户中心入口：随机用户卡 + 栏目入口列表 -->
-  <div class="mine-page">
+  <div class="mine-page" :class="{ 'desk-page': isDesktop }">
+    <DeskHeader v-if="isDesktop" />
+    <h1 v-if="isDesktop">个人中心</h1>
     <!-- 可滚动主体 -->
     <div class="mine-body">
       <!-- 用户卡：登录入口（未登录点此登录，已登录显示云端用户名并支持退出） -->
@@ -98,6 +100,11 @@
 </template>
 
 <script setup lang="ts">
+import DeskHeader from '@/components/shared/desk-header.vue'
+import { useBreakpoint } from '@/composables/use-breakpoint'
+
+const { isDesktop } = useBreakpoint()
+
 /**
  * 我的页 - 用户中心入口
  * 顶部用户卡：登录入口（未登录点此登录，已登录显示云端用户名并支持退出），
@@ -107,7 +114,6 @@ defineOptions({ name: 'Mine' })
 
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { useRandomNickname } from '@/composables/use-random-nickname'
 import { useAuthStore } from '@/modules/auth/auth-store'
 
@@ -134,9 +140,9 @@ function goLogin(): void {
 }
 
 /** 退出登录 */
-function handleLogout(): void {
-  authStore.logout()
-  ElMessage.success('已退出登录')
+async function handleLogout() {
+  await authStore.logout()
+  window.location.reload()
 }
 </script>
 

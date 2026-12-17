@@ -52,6 +52,8 @@
 </template>
 
 <script setup lang="ts">
+import { ElPopover } from 'element-plus/es/components/popover/index'
+import 'element-plus/es/components/popover/style/css'
 import { computed } from 'vue'
 import { useSettingsStore } from '@/modules/settings/settings-store'
 import type { PrivacySettings } from '@/modules/settings/settings-store'

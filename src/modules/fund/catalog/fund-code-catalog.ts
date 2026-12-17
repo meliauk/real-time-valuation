@@ -33,6 +33,14 @@ interface CatalogCache {
 }
 
 let cachedCatalog: FundCatalogItem[] | null = null
+const byCode = new Map<string, FundCatalogItem>()
+function indexCatalog(items: FundCatalogItem[]): void {
+  byCode.clear()
+  for (const item of items) {
+    if (item?.fundCode && !byCode.has(item.fundCode)) byCode.set(item.fundCode, item)
+  }
+}
+
 let catalogPromise: Promise<FundCatalogItem[]> | null = null
 
 /** 取全量基金代码目录（内存→localStorage→网络，并发共享） */
@@ -45,6 +53,7 @@ export async function fetchFundCodeCatalog(): Promise<FundCatalogItem[]> {
   if (restored && Array.isArray(restored.data) && restored.data.length > 0 &&
       Date.now() - (restored.timestamp ?? 0) < FUND_CATALOG_CONFIG.CATALOG_CACHE_DURATION) {
     cachedCatalog = restored.data
+    indexCatalog(cachedCatalog)
     return cachedCatalog
   }
 
@@ -79,6 +88,7 @@ async function doFetchCatalog(): Promise<FundCatalogItem[]> {
         fundType: String(item[3] ?? ''),
       }))
 
+    indexCatalog(cachedCatalog)
     saveJSON(STORAGE_KEYS.FUND_CATALOG, { data: cachedCatalog, timestamp: Date.now() })
     return cachedCatalog
   } catch {
@@ -119,8 +129,8 @@ export async function getFundType(fundCode: string): Promise<FundTypeAndName> {
 
   // 目录查找（同时拿类型和名称）
   try {
-    const catalog = await fetchFundCodeCatalog()
-    const item = catalog.find((c) => c.fundCode === fundCode)
+    await fetchFundCodeCatalog()
+    const item = byCode.get(fundCode)
     if (item?.fundType) {
       const data: FundTypeAndName = { fundType: item.fundType, fundName: item.fundName || '' }
       setFundTypeCache(fundCode, data)
@@ -155,6 +165,6 @@ export async function getFundType(fundCode: string): Promise<FundTypeAndName> {
  */
 export function getCatalogFundName(fundCode: string): string {
   if (!cachedCatalog) return ''
-  const item = cachedCatalog.find(c => c.fundCode === fundCode)
+  const item = byCode.get(fundCode)
   return item?.fundName ?? ''
 }

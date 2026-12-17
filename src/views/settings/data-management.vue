@@ -1,83 +1,112 @@
 <template>
-  <div class="data-page">
-    <!-- 固定头部：返回按钮 + 标题 -->
-    <header class="data-header glass-card">
-      <button class="back-btn" @click="router.back()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-        <span>返回</span>
-      </button>
-      <h2 class="page-title">数据管理</h2>
-      <div class="header-placeholder"></div>
-    </header>
+  <SettingsLayout title="数据管理">
+    <!-- 云端同步：手动一键上传 + 每日 17:00 后自动补推状态 -->
+    <SettingsSection title="云端同步">
+      <div class="sync-zone">
+        <div class="sync-info">
+          <span class="sync-row">
+            <span class="sync-label">账号</span>
+            <span class="sync-value">{{ userName || '未登录' }}</span>
+          </span>
+          <span class="sync-row">
+            <span class="sync-label">上次同步</span>
+            <span class="sync-value">{{ lastSyncText }}</span>
+          </span>
+          <span class="sync-row">
+            <span class="sync-label">今日状态</span>
+            <span class="sync-value" :class="{ 'is-ok': syncedToday }">{{ syncedToday ? '已同步' : '未同步' }}</span>
+          </span>
+        </div>
+        <button class="btn-sync" :disabled="syncing || !userName" @click="handleManualSync">
+          {{ syncing ? '同步中...' : '立即同步到云端' }}
+        </button>
+        <span class="sync-hint">每天 17:00 后首次打开可自动同步。其他设备已更新时会暂停上传，点手动同步选择保留本机或加载云端。</span>
+      </div>
+    </SettingsSection>
 
-    <!-- 可滚动主体 -->
-    <div class="data-body">
-      <SettingsSection title="数据管理" danger>
-        <div class="danger-zone">
-          <div class="danger-zone-header">
-            <span class="danger-zone-desc">点击对应数据类型即可清除该项数据，或点底部「全部清除」一键清空。清除后应用将自动刷新，此操作不可撤销。</span>
-          </div>
-          <div class="clear-options">
-            <button
-              v-for="opt in clearOptions"
-              :key="opt.key"
-              class="clear-option"
-              :disabled="clearing"
-              @click="askClear([opt])"
-            >
-              <span class="clear-option-content">
-                <span class="clear-option-label">{{ opt.label }}</span>
-                <span class="clear-option-desc">{{ opt.desc }}</span>
-              </span>
-              <svg class="clear-option-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </button>
-          </div>
-          <button class="btn-danger" @click="askClear(clearOptions)" :disabled="clearing">
-            {{ clearing ? '清除中...' : '全部清除' }}
+    <SettingsSection title="数据管理" danger>
+      <div class="danger-zone">
+        <div class="danger-zone-header">
+          <span class="danger-zone-desc">点击对应数据类型即可清除该项数据，或点底部「全部清除」一键清空。清除后应用将自动刷新，此操作不可撤销。</span>
+        </div>
+        <div class="clear-options">
+          <button
+            v-for="opt in clearOptions"
+            :key="opt.key"
+            class="clear-option"
+            :disabled="clearing"
+            @click="askClear([opt])"
+          >
+            <span class="clear-option-content">
+              <span class="clear-option-label">{{ opt.label }}</span>
+              <span class="clear-option-desc">{{ opt.desc }}</span>
+            </span>
+            <svg class="clear-option-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
           </button>
         </div>
-      </SettingsSection>
-    </div>
-
-    <!-- 清除确认弹窗 -->
-    <ConfirmModal
-      :visible="showConfirmModal"
-      :title="pendingKeys.length === clearOptions.length ? '确认全部清除' : '确认清除数据'"
-      desc="将清除以下数据，应用将自动刷新。此操作不可撤销。"
-      confirm-text="确认清除"
-      cancel-text="取消"
-      :loading="clearing"
-      :items="pendingItems"
-      @confirm="executeClearData"
-      @cancel="cancelConfirm"
-      @update:visible="cancelConfirm"
-    />
-  </div>
+        <button class="btn-danger" @click="askClear(clearOptions)" :disabled="clearing">
+          {{ clearing ? '清除中...' : '全部清除' }}
+        </button>
+      </div>
+    </SettingsSection>
+    <template #overlay>
+      <ConfirmModal
+        :visible="showConfirmModal"
+        :title="pendingKeys.length === clearOptions.length ? '确认全部清除' : '确认清除数据'"
+        desc="将清除以下数据，应用将自动刷新。此操作不可撤销。"
+        confirm-text="确认清除"
+        cancel-text="取消"
+        :loading="clearing"
+        :items="pendingItems"
+        @confirm="executeClearData"
+        @cancel="cancelConfirm"
+        @update:visible="cancelConfirm"
+      />
+    </template>
+  </SettingsLayout>
 </template>
 
 <script setup lang="ts">
+import { removeKey } from '@/shared/cache/local-storage-io'
 /**
  * 数据管理页 - 从 settings.vue 拆出的数据管理分区 + 清除确认弹窗
  * 每类数据独立清除按钮（点该类右侧清除直接清对应项），底部「全部清除」一键清空。
  * 清除逻辑（含 __skipPersistOnUnload 全局 flag）原样保留，跨组件生效不变。
  */
-import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, onMounted } from 'vue'
+import SettingsLayout from '@/components/shared/settings-layout.vue'
+import dayjs from 'dayjs'
 import { useFundStore } from '@/modules/fund/fund-store'
 import { useCacheStore } from '@/modules/fund/cache-store'
 import { useHoldingStore } from '@/modules/holding/holding-store'
+import { useAutoSync } from '@/composables/use-auto-sync'
 import { STORAGE_KEYS } from '@/config/constants'
 import SettingsSection from '@/views/settings/settings-section.vue'
 import ConfirmModal from '@/components/shared/confirm-modal.vue'
 
-const router = useRouter()
+
+/* 云端同步：手动上传与每日自动补推状态（复用 useAutoSync） */
+const { syncing, lastSyncAt, syncedToday, userName, refreshSyncState, manualSync } = useAutoSync()
 
 const clearing = ref(false)
 const showConfirmModal = ref(false)
+
+/** 上次同步时间的展示文案（无记录显示「暂无记录」） */
+const lastSyncText = computed(() => {
+  if (!lastSyncAt.value) return '暂无记录'
+  return dayjs(lastSyncAt.value).format('YYYY-MM-DD HH:mm:ss')
+})
+
+/** 手动同步：按本地版本提交，冲突时提示选择，完成后刷新展示状态 */
+async function handleManualSync(): Promise<void> {
+  await manualSync()
+  refreshSyncState()
+}
+
+// 进入页面时从 localStorage 读取同步状态（标记非响应式，需主动刷新）
+onMounted(() => { refreshSyncState() })
 
 interface ClearOption {
   key: string
@@ -194,7 +223,7 @@ function executeClearData(): void {
       }
     }
     for (const key of keysToRemove) {
-      localStorage.removeItem(key)
+      removeKey(key)
     }
 
     // 3. 置 flag 让 main.ts 的 beforeunload 兜底跳过 flushPersist/flushAllPersist，
@@ -214,54 +243,61 @@ function executeClearData(): void {
 </script>
 
 <style scoped>
-.data-page {
-  height: 100vh;
-  height: 100dvh;
+/* === 云端同步 === */
+.sync-zone {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  padding: var(--spacing-md);
-  padding-bottom: calc(var(--spacing-md) + 56px + env(safe-area-inset-bottom, 0px));
-  gap: var(--spacing-sm);
+  gap: var(--spacing-md);
 }
-
-/* 头部（固定，不滚动）——沿用 manage.vue 的 back-btn 样式 */
-.data-header {
+.sync-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sync-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
-  flex-shrink: 0;
-}
-.back-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-default);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
   font-size: var(--font-xs);
-  transition: all var(--transition-fast);
 }
-.back-btn:hover { color: var(--text-primary); border-color: var(--border-hover); }
-.page-title {
-  flex: 1;
-  font-size: var(--font-lg);
-  font-weight: 700;
+.sync-label {
+  color: var(--text-muted);
+}
+.sync-value {
   color: var(--text-primary);
-  text-align: center;
+  font-weight: 500;
+  word-break: break-all;
+  text-align: right;
 }
-.header-placeholder { width: 60px; }
-
-/* 可滚动主体 */
-.data-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-bottom: var(--spacing-md);
+.sync-value.is-ok {
+  color: var(--color-primary-light);
+}
+/* 同步按钮：主色实心，与项目主操作按钮风格一致 */
+.btn-sync {
+  padding: 9px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: #fff;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  align-self: stretch;
+}
+.btn-sync:hover:not(:disabled) {
+  background: var(--color-primary-light);
+  border-color: var(--color-primary-light);
+}
+.btn-sync:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.sync-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.5;
 }
 
 /* === 数据管理 === */
@@ -366,8 +402,11 @@ function executeClearData(): void {
   cursor: not-allowed;
 }
 
+
+.sync-value { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+.sync-label { flex: none; }
 @media (max-width: 767px) {
-  .data-page { padding: var(--spacing-sm); }
-  .data-header { padding: var(--spacing-sm) var(--spacing-md); }
+  .sync-row { flex-wrap: wrap; gap: 8px; }
+  .btn-danger, .btn-sync { min-height: 44px; }
 }
 </style>

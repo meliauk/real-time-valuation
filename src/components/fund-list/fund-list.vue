@@ -43,7 +43,7 @@
     <div class="list-body">
 
       <!-- 表格视图 -->
-      <div v-if="viewMode === 'table'" class="table-view animate-fade-in">
+      <div v-if="sortedRows.length && viewMode === 'table'" class="table-view animate-fade-in">
         <div class="glass-card table-scroll">
           <table class="fund-table">
             <thead>
@@ -51,6 +51,7 @@
                 <!-- ctrl 列表头：视图切换 + 排序下拉 + 操作 -->
                 <th class="col-ctrl sticky-col-header">
                   <div class="ctrl-header">
+                    <span v-if="pcMode" class="column-name">基金名称</span>
                     <!-- 卡片/表格切换（PC端隐藏） -->
                     <button v-if="!pcMode" class="hdr-btn" @click="toggleViewMode" :title="viewMode === 'table' ? '切换卡片视图' : '切换表格视图'">
                       <el-icon v-if="viewMode === 'table'"><Grid /></el-icon>
@@ -100,7 +101,7 @@
                 v-for="row in sortedRows"
                 :key="row.fundCode"
                 :data-fund-row="row.fundCode"
-                class="fund-row animate-stagger"
+                class="fund-row"
                 :class="{ 'longpress-active': popup.visible && popup.fundCode === row.fundCode }"
                 @click="handleRowClick(row.fundCode)"
                 @mouseenter="preloadFundDetail('full')"
@@ -118,25 +119,28 @@
                   <div class="ctrl-stack">
                     <div class="ctrl-name-row">
                       <span v-if="row.consecutiveDays && (row.consecutiveDays.direction === 'up' || row.consecutiveDays.direction === 'down')" :class="['consecutive-badge', row.consecutiveDays.direction === 'up' ? 'cons-up' : 'cons-down']"><span class="cons-arrow">{{ row.consecutiveDays.direction === 'up' ? '↑' : '↓' }}</span><span class="cons-num">{{ row.consecutiveDays.count }}</span></span>
-                      <span class="ctrl-name">{{ pcMode ? row.fundName : truncateName(row.fundName) }}</span>
+                      <span class="ctrl-name" :title="row.fundName + ' · ' + row.fundCode">{{ pcMode ? row.fundName : truncateName(row.fundName) }}</span>
                     </div>
                     <div class="ctrl-holding-row">
+                      <span v-if="pcMode || !row.holdingAmount" class="fund-id">{{ row.fundCode }}</span>
                       <span v-if="row.holdingAmount > 0" :class="['ctrl-holding', !p.holding && 'privacy-blur']">
                         ¥{{ formatCompactMoney(row.holdingAmount) }}
                       </span>
-                      <span v-else class="ctrl-holding text-muted">--</span>
+
                       <span v-if="pendingBadge(row.fundCode)" class="ctrl-pending-badge" :class="pendingBadge(row.fundCode)!.cls">{{ pendingBadge(row.fundCode)!.text }}</span>
                       <span class="ctrl-date">{{ formatDate(row.valuationTime) }}</span>
                     </div>
                     <!-- 实时涨跌幅 + 已更新徽章：实时在左、已更新在右。
                          「实时」靠持仓占比加权，占比有效(移动端 API 取到)即显示，与详情页同口径。 -->
-                    <div v-if="row.isUpdated || (row.realtimeGszzl != null && isRealtimeBadgeVisible(row.realtimeSource, row.hasHoldingsRatio))" class="ctrl-status-row">
+                    <div v-if="row.rateSourceLabel || row.isUpdated || (row.realtimeGszzl != null && isRealtimeBadgeVisible(row.realtimeSource, row.hasHoldingsRatio))" class="ctrl-status-row">
                       <span v-if="row.realtimeGszzl != null && isRealtimeBadgeVisible(row.realtimeSource, row.hasHoldingsRatio)" :class="['ctrl-realtime', row.realtimeGszzl > 0 ? 'rt-rise' : row.realtimeGszzl < 0 ? 'rt-fall' : 'rt-flat', row.realtimePlaceholder && 'rt-placeholder']">
                         <span class="rt-dot"></span>
                         <span class="rt-value">{{ row.realtimeGszzl > 0 ? '+' : '' }}{{ row.realtimeGszzl.toFixed(2) }}%</span>
                         <span class="rt-label">{{ row.realtimeSource || '实时' }}</span>
                       </span>
-                      <span v-if="row.isUpdated" class="ctrl-updated">更新</span>
+                      <span v-if="row.rateSourceLabel" class="rate-source" :class="{ confirmed: !row.isEstimated }"
+                        :title="'涨跌幅来源：' + row.rateSourceLabel">{{ row.rateSourceLabel }}</span>
+                      <span v-else-if="row.isUpdated" class="ctrl-updated">更新</span>
                     </div>
                   </div>
                 </td>
@@ -146,7 +150,7 @@
                   <template v-if="row.holdingAmount > 0">
                     <div class="dual-row">
                       <span :class="['dual-main dual-main-profit font-number', row.todayProfit > 0 ? 'text-rise' : row.todayProfit < 0 ? 'text-fall' : 'text-flat', !p.todayProfit && 'privacy-blur']">
-                        {{ formatProfitCompact(row.todayProfit) }}
+                        {{ row.hasTodayData ? formatProfitCompact(row.todayProfit) : '--' }}
                       </span>
                       <span v-if="row.hasTodayData" :class="['dual-sub font-number', row.changeRate > 0 ? 'text-rise' : row.changeRate < 0 ? 'text-fall' : 'text-flat', !p.todayRate && 'privacy-blur']">
                         {{ row.changeRate > 0 ? '+' : '' }}{{ row.changeRate.toFixed(2) }}%
@@ -184,8 +188,9 @@
                 <!-- 最新净值：上一个已确认净值 dwjz + 那天真实涨跌幅 netChangeRate（同日期配对） -->
                 <td class="col-lastNetValue">
                   <div class="dual-row">
-                    <span class="dual-main font-number">{{ row.currentNav.toFixed(4) }}</span>
-                    <span :class="['dual-sub font-number', row.netChangeRate > 0 ? 'text-rise' : row.netChangeRate < 0 ? 'text-fall' : 'text-flat']">
+                    <span class="dual-main font-number">{{ row.currentNav > 0 ? row.currentNav.toFixed(4) : '--' }}</span>
+                    <span v-if="row.netChangeRate == null" class="dual-sub">--</span>
+                    <span v-else :class="['dual-sub font-number', row.netChangeRate > 0 ? 'text-rise' : row.netChangeRate < 0 ? 'text-fall' : 'text-flat']">
                       {{ row.netChangeRate > 0 ? '+' : '' }}{{ row.netChangeRate.toFixed(2) }}%
                     </span>
                   </div>
@@ -206,7 +211,7 @@
       <div v-if="viewMode === 'card'" class="card-view">
         <!-- 卡片视图工具栏已移至 list-body 外层，固定不随滚动隐藏 -->
 
-        <div v-for="row in sortedRows" :key="row.fundCode" :data-fund-row="row.fundCode" class="fund-card animate-stagger" :class="{ 'longpress-active': popup.visible && popup.fundCode === row.fundCode }" @click="handleCardClick(row.fundCode)" @mouseenter="preloadFundDetail('full')" @touchstart.passive="onTouchStart($event, row.fundCode)" @touchmove.passive="onTouchMove($event)" @touchend="onTouchEnd($event)" @mousedown="onMouseDown($event, row.fundCode)" @mousemove="onMouseMove($event)" @mouseup="onMouseUp()" @mouseleave="cancelLongPress()" @contextmenu.prevent="onContextMenu">
+        <div v-for="row in sortedRows" :key="row.fundCode" :data-fund-row="row.fundCode" class="fund-card" :class="{ 'longpress-active': popup.visible && popup.fundCode === row.fundCode }" @click="handleCardClick(row.fundCode)" @mouseenter="preloadFundDetail('full')" @touchstart.passive="onTouchStart($event, row.fundCode)" @touchmove.passive="onTouchMove($event)" @touchend="onTouchEnd($event)" @mousedown="onMouseDown($event, row.fundCode)" @mousemove="onMouseMove($event)" @mouseup="onMouseUp()" @mouseleave="cancelLongPress()" @contextmenu.prevent="onContextMenu">
           <div class="card-top">
             <div class="card-identity">
               <span class="card-name-wrap">
@@ -214,6 +219,8 @@
                 <span class="card-code font-number">{{ row.fundCode }}</span>
                 <span class="card-name" :title="row.fundName">{{ row.fundName }}</span>
               </span>
+              <span v-if="row.rateSourceLabel" class="rate-source" :class="{ confirmed: !row.isEstimated }"
+                :title="'涨跌幅来源：' + row.rateSourceLabel">{{ row.rateSourceLabel }}</span>
             </div>
             <ChangeIndicator :value="row.hasTodayData ? row.changeRate : null" type="rate" hide-arrow :class="{ 'privacy-blur': !p.todayRate }" />
           </div>
@@ -232,7 +239,7 @@
               </div>
               <div class="metric">
                 <span v-if="row.holdingAmount > 0" :class="['metric-value', 'font-number', row.todayProfit > 0 ? 'text-rise' : row.todayProfit < 0 ? 'text-fall' : 'text-flat', !p.todayProfit && 'privacy-blur']">
-                  {{ formatProfitCompact(row.todayProfit) }}
+                  {{ row.hasTodayData ? formatProfitCompact(row.todayProfit) : '--' }}
                 </span>
                 <span v-else class="metric-value font-number text-muted">--</span>
                 <span class="metric-label">今日收益</span>
@@ -274,11 +281,7 @@
         </div>
       </div>
 
-      <!-- 空状态 -->
-      <div v-if="sortedRows.length === 0" class="empty-state animate-fade-in">
-        <el-icon :size="48" class="text-muted"><Warning /></el-icon>
-        <p class="text-muted">暂无关注基金，点击搜索按钮添加</p>
-      </div>
+      <PortfolioEmpty v-if="!sortedRows.length" @add="emit('add')" />
     </div>
 
     <!-- 长按弹出菜单 -->
@@ -310,6 +313,10 @@
 </template>
 
 <script setup lang="ts">
+import { ElIcon } from 'element-plus/es/components/icon/index'
+import { ElDropdown, ElDropdownMenu, ElDropdownItem } from 'element-plus/es/components/dropdown/index'
+import 'element-plus/es/components/icon/style/css'
+import 'element-plus/es/components/dropdown/style/css'
 /**
  * 基金列表组件 - 表格/卡片双视图
  * ctrl 列：视图切换 + 排序下拉 + 操作跳转
@@ -319,7 +326,7 @@
 
 import { computed, ref, onMounted, onUnmounted, type PropType } from 'vue'
 import { useRouter } from 'vue-router'
-import { List, Grid, Delete, Warning } from '@element-plus/icons-vue'
+import { List, Grid, Delete } from '@element-plus/icons-vue'
 import ChangeIndicator from '@/components/shared/change-indicator.vue'
 import FundSparkline from '@/components/fund-list/fund-sparkline.vue'
 import PrivacyPopover from '@/components/shared/privacy-popover.vue'
@@ -332,6 +339,8 @@ import { STORAGE_KEYS } from '@/config/constants'
 import { formatProfitCompact, formatCompactMoney } from '@/shared/utils/money-format'
 import { preloadFundDetail } from '@/modules/fund/prefetch-fund-detail'
 
+import PortfolioEmpty from './portfolio-empty.vue'
+
 const props = defineProps({
   sortedRows: { type: Array as PropType<FundRowData[]>, required: true },
   viewMode: { type: String as PropType<ViewMode>, required: true },
@@ -342,6 +351,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits<{
+  add: []
   removeFund: [fundCode: string]
   changeViewMode: [mode: ViewMode]
   changeSort: [field: SortField, dir: SortDirection]
@@ -585,6 +595,7 @@ function handlePopupClear(): void {
 }
 
 function onTouchStart(e: TouchEvent, fundCode: string): void {
+  preloadFundDetail('view')
   const t = e.touches[0]
   // 即时清一次已有选择：配合 CSS user-select:none，兜底防止 touchstart 瞬间残留的选区
   // 被浏览器用于触发系统 copy/查询菜单（passive 监听无法 preventDefault，靠清选区 + CSS 双保险）。
@@ -1150,6 +1161,24 @@ onUnmounted(() => {
 @media (min-width: 768px) and (max-width: 1024px) {
   .card-metrics { grid-template-columns: 1fr 1fr; }
 }
+.ctrl-status-row { flex-wrap: wrap; gap: 3px 6px; }
+.rate-source {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  padding-inline: 5px;
+  border-radius: 5px;
+  background: var(--color-primary-glow);
+  color: var(--color-primary-light);
+}
+.rate-source.confirmed { background: var(--bg-surface); color: var(--text-secondary); }
+.card-top .card-identity { flex-direction: column; align-items: flex-start; gap: 4px; }
+.card-identity .card-name-wrap { max-width: 100%; }
 </style>
 
 <style>
@@ -1272,4 +1301,22 @@ onUnmounted(() => {
   color: var(--color-primary-light) !important;
 }
 
+.ctrl-status-row { flex-wrap: wrap; gap: 3px 6px; }
+.rate-source {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  padding-inline: 5px;
+  border-radius: 5px;
+  background: var(--color-primary-glow);
+  color: var(--color-primary-light);
+}
+.rate-source.confirmed { background: var(--bg-surface); color: var(--text-secondary); }
+.card-top .card-identity { flex-direction: column; align-items: flex-start; gap: 4px; }
+.card-identity .card-name-wrap { max-width: 100%; }
 </style>

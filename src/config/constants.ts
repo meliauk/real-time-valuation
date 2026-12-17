@@ -97,11 +97,16 @@ export const STORAGE_KEYS = {
    *  控制公告每个版本只弹一次；版本号缺失时退化为 sessionStorage 每会话一次 */
   STARTUP_NOTICE_SHOWN: 'jgb_startup_notice_shown',
   /**
-   * 云端数据加载询问标记：{ [userName]: true }，每次登录会话只问一次——
-   * 登出时清空（authStore.logout → clearSyncAsked），重新登录后再询问。
-   * ⚠️ 仅本地缓存，不参与 collectFundData 同步（不进 data 字段）。
+   * 每日自动同步标记：{ [userName]: 'YYYY-MM-DD' }，日期按 Asia/Shanghai 计算。
+   * 记录该用户当天是否已完成一次自动上传；每天 17:00 后首次打开应用且当日未同步时补推一次。
+   * ⚠️ 仅本地缓存，不参与 collectFundData 同步。
    */
-  SYNC_LOADED_MAP: 'jgb_sync_loaded_map',
+  SYNC_DAILY_MAP: 'jgb_sync_daily_map',
+  /**
+   * 上次同步时间：{ [userName]: ISO 时间字符串 }，仅供设置页展示。
+   * ⚠️ 仅本地缓存，不参与 collectFundData 同步。
+   */
+  SYNC_LAST_AT: 'jgb_sync_last_at',
 } as const
 
 /** 腾讯接口地址（CORS 放行，Worker 内 fetch 主源） */
@@ -143,6 +148,7 @@ export const API_URLS = {
   /** 板块热门榜 - 东方财富 clist（场内 ETF，JSONP cb=）
    *  涨幅榜 fid=f3、资金流向榜 fid=f62，同接口不同排序字段 */
   SECTOR_RANK: 'https://push2.eastmoney.com/api/qt/clist/get',
+  SINA_ETF_RANK: 'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData',
   /** 东方财富股票搜索 suggest（JSONP） */
   STOCK_SEARCH: 'https://searchapi.eastmoney.com/api/suggest/get',
   /** Yahoo Finance chart API（行情+历史K线，需 CORS 代理） */
@@ -198,24 +204,18 @@ export const EMAILJS_CONFIG = {
   RESEND_LIMIT_SEC: 60,
 } as const
 
-/**
- * Supabase 数据库配置 - 基金数据云端同步用。
- *
- * 表：user_configs（user_name 标识用户，data 字段存基金缓存大 JSON）。
- * 登录时校验 user_name 是否存在于该表；一键同步时按 user_name 写入/更新 data。
- *
- * ⚠️ 安全提示：ANON_KEY 实为 service_role key（拥有全库最高权限、可绕过 RLS），
- *    打进前端 bundle 后任何访问者都可读取并操作全库。当前按需求使用，正式上线
- *    务必替换为受 RLS 约束的 anon key（Publishable key）。
- */
 export const SUPABASE_CONFIG = {
-  /** 项目 URL */
-  URL: 'https://mkrwnqvpdhnlixbtbikk.supabase.co',
-  /** PostgREST REST API 地址 */
-  REST_URL: 'https://mkrwnqvpdhnlixbtbikk.supabase.co/rest/v1',
-  /** API Key（JWT；注意：此处为 service_role，非 anon） */
-  ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1rcnducXZwZGhubGl4YnRiaWtrIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3NjgxNTY5OSwiZXhwIjoyMDkyMzkxNjk5fQ.HmCyWmZQNjvoxsOXLp_ScZnVwN35fwe4-nSDZJKSw8M',
-} as const
+  url: import.meta.env.VITE_SUPABASE_URL ?? '',
+  key: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '',
+}
+
+export const NAV_API = {
+  url: String(import.meta.env.VITE_NAV_API_URL ?? '').replace(/\/$/, ''),
+  mode: String(import.meta.env.VITE_NAV_MODE ?? 'off'),
+  codes: String(import.meta.env.VITE_NAV_CODES ?? '').split(',').map(s => s.trim()),
+}
+
+
 
 /** 账号体系通用配置 */
 export const AUTH_CONFIG = {

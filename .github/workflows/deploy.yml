@@ -3,6 +3,9 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [master]
+    paths-ignore: ['server/**', 'deploy/**', 'docs/**', '.github/workflows/deploy-server.yml']
+  pull_request:
+    paths-ignore: ['server/**', 'deploy/**', 'docs/**', '.github/workflows/deploy-server.yml']
   workflow_dispatch:
 
 permissions:
@@ -11,7 +14,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,22 +27,35 @@ jobs:
         with:
           node-version: 22
 
-      # 1. 安装并设置稳定的 pnpm 引擎（避开 npm 的底层崩溃 Bug）
-      - uses: pnpm/action-setup@v3
-        with:
-          version: 9
-
-      # 2. 使用 pnpm 安装全部项目依赖
-      - run: pnpm install
-
-      # 3. 执行打包命令（Vite/Vue-tsc 将正常运行）
-      - run: pnpm run build
+      - run: npm ci
+      - run: npm test
+      - name: Build Pages with public settings
+        env:
+          VITE_SUPABASE_URL: https://mkrwnqvpdhnlixbtbikk.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_NAV_API_URL: https://oci.v0710.top
+          VITE_NAV_MODE: ${{ vars.VITE_NAV_MODE || 'off' }}
+          VITE_NAV_CODES: ${{ vars.VITE_NAV_CODES || '*' }}
+        run: |
+          set -euo pipefail
+          case "$VITE_SUPABASE_PUBLISHABLE_KEY" in
+            '') echo '::warning::Cloud sync unavailable without a publishable key' ;;
+            sb_publishable_*) ;;
+            *) echo 'Invalid publishable key type'; exit 1 ;;
+          esac
+          case "$VITE_NAV_MODE" in
+            off|compare|prefer) ;;
+            *) exit 1 ;;
+          esac
+          npm run build
 
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: dist
 
   deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     needs: build
     runs-on: ubuntu-latest
     environment:

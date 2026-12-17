@@ -8,11 +8,10 @@
  */
 
 import dayjs from 'dayjs'
-import { API_URLS, LSJZ_CONFIG } from '@/config/constants'
+import { loadFundSnapshot } from './fund-snapshot'
 import { fetchFundNetValueRange } from '@/modules/fund/valuation/net-value-range'
 import { safeParseFloat } from '@/shared/utils/safe-math'
 import { isValidFundCode } from '@/shared/utils/validation'
-import { runScriptTask } from '@/shared/net/script-data-locks'
 
 // ===== 详情子结构类型 =====
 
@@ -40,7 +39,6 @@ export interface FundFullInfo {
   peerRanking: string
 }
 
-interface NetWorthPoint { x: number; y: number | string }
 
 const FUND_TYPE_MAP: Record<string, string> = {
   '001': '股票型', '002': '混合型', '003': '债券型',
@@ -60,7 +58,7 @@ export async function getFundFullData(fundCode: string): Promise<{
 }> {
   if (!isValidFundCode(fundCode)) return { history: [], info: null }
 
-  const result = await loadPingzhongdataAll(fundCode)
+  const result = await loadFundSnapshot(fundCode)
 
   // 提取历史净值
   let history: { date: string; value: number }[] = []
@@ -185,87 +183,4 @@ export async function getFundFullData(fundCode: string): Promise<{
     : undefined
 
   return { history, info, pingzhongRaw }
-}
-
-/** 一次加载 pingzhongdata，返回 Data_netWorthTrend + window 变量。
- *  onload 后清理读过的全局变量，避免污染下一次加载（对齐 loadPingzhongGlobal 的清理列表）。
- *  通过 runScriptTask('pz:'+code) 串行：与 pingzhongdata 另两处加载器共享同一锁，
- *  保证 window.stockCodesNew/Data_netWorthTrend 等全局变量任一时刻只属于一个基金
- *  （详情页左右滑动双 pane 并发时防止持仓数据串扰）。 */
-function loadPingzhongdataAll(fundCode: string): Promise<{
-  netWorthData: NetWorthPoint[] | null
-  windowData: Record<string, any> | null
-} | null> {
-  return runScriptTask(`pz:${fundCode}`, () => loadPingzhongdataAllRaw(fundCode))
-}
-
-function loadPingzhongdataAllRaw(fundCode: string): Promise<{
-  netWorthData: NetWorthPoint[] | null
-  windowData: Record<string, any> | null
-} | null> {
-  return new Promise((resolve) => {
-    const w = window as any
-    const url = `${API_URLS.FUND_DETAIL}${fundCode}.js?rt=${Date.now()}`
-    const script = document.createElement('script')
-    let done = false
-
-    const timer = setTimeout(() => {
-      if (done) return
-      done = true
-      cleanup()
-      resolve(null)
-    }, LSJZ_CONFIG.TIMEOUT)
-
-    /** 清理本次读过的全局变量，避免污染下一次 pingzhongdata 加载。
-     *  已取出的引用快照不受影响（delete 只删 window 属性，不动对象本身）。 */
-    const keysToClean = [
-      'Data_netWorthTrend', 'fS_name', 'fS_type', 'Data_currentFundManager',
-      'Data_fluctuationScale', 'fS_purchaseStatus', 'fS_redeemStatus', 'fund_Rate',
-      'fund_minsg', 'syl_1y', 'syl_3y', 'syl_6y', 'syl_1n', 'Data_assetAllocation',
-      'Data_fundSharesPositions', 'Data_holderStructure', 'Data_rateInSimilarType',
-      'stockCodesNew', 'stockCodes', 'zqCodesNew', 'zqCodes', 'fS_code',
-    ]
-    function clearGlobals(): void {
-      for (const k of keysToClean) {
-        try { delete w[k] } catch { w[k] = undefined }
-      }
-    }
-    function cleanup(): void {
-      clearTimeout(timer)
-      clearGlobals()
-      if (script.parentNode) script.parentNode.removeChild(script)
-    }
-
-    script.onload = () => {
-      if (done) return
-      done = true
-      const windowData: Record<string, any> = {
-        fS_name: w.fS_name,
-        fS_type: w.fS_type,
-        Data_currentFundManager: w.Data_currentFundManager,
-        Data_fluctuationScale: w.Data_fluctuationScale,
-        fS_purchaseStatus: w.fS_purchaseStatus,
-        fS_redeemStatus: w.fS_redeemStatus,
-        fund_Rate: w.fund_Rate,
-        fund_minsg: w.fund_minsg,
-        syl_1y: w.syl_1y, syl_3y: w.syl_3y, syl_6y: w.syl_6y, syl_1n: w.syl_1n,
-        Data_assetAllocation: w.Data_assetAllocation,
-        Data_fundSharesPositions: w.Data_fundSharesPositions,
-        Data_holderStructure: w.Data_holderStructure,
-        Data_rateInSimilarType: w.Data_rateInSimilarType,
-        stockCodesNew: w.stockCodesNew,
-      }
-      const netWorthData = w.Data_netWorthTrend ?? null
-      cleanup()  // 先取完值再清全局（windowData 是引用快照，clearGlobals 不影响已取对象）
-      resolve({ netWorthData, windowData })
-    }
-    script.onerror = () => {
-      if (done) return
-      done = true
-      cleanup()
-      resolve(null)
-    }
-    script.src = url
-    document.head.appendChild(script)
-  })
 }

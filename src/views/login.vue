@@ -1,15 +1,14 @@
 <template>
-  <!-- 登录页 - 仅用户名（校验 user_configs.user_name） -->
-  <div class="settings-sub-page">
+  <div class="settings-sub-page auth-page">
     <!-- 固定头部：返回按钮 + 标题 -->
     <header class="settings-header glass-card">
-      <button class="back-btn" @click="router.back()">
+      <button class="back-btn" @click="back">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="15 18 9 12 15 6" />
         </svg>
         <span>返回</span>
       </button>
-      <h2 class="page-title">登录</h2>
+      <h2 class="page-title">{{ register ? '注册' : '登录' }}</h2>
       <div class="header-placeholder"></div>
     </header>
 
@@ -30,44 +29,50 @@
               <polygon points="50,36 46,40 54,40" fill="#f97316" />
             </svg>
           </div>
-          <h3 class="auth-title">欢迎回来</h3>
-          <p class="auth-subtitle">输入用户名登录，云端身份标识</p>
+          <h3 class="auth-title">{{ register ? '创建账号' : '欢迎回来' }}</h3>
+          <p class="auth-subtitle">使用邮箱和密码同步基金数据</p>
         </div>
 
         <!-- 表单 -->
         <form class="auth-form" @submit.prevent="handleLogin">
           <div class="form-field">
-            <label class="field-label">用户名</label>
+            <label class="field-label" for="email">邮箱</label>
             <div class="input-wrap">
               <svg class="input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
                 <circle cx="12" cy="7" r="4" />
               </svg>
               <input
+                id="email"
                 v-model="username"
-                type="text"
+                type="email" required
                 class="input-base auth-input"
-                placeholder="请输入用户名"
+                placeholder="请输入邮箱"
                 autocomplete="username"
                 :disabled="loading"
-                @keyup.enter="handleLogin"
               />
             </div>
           </div>
 
+          <div class="form-field">
+            <label class="field-label" for="password">密码</label>
+            <input id="password" v-model="password" class="input-base" type="password"
+              :autocomplete="register ? 'new-password' : 'current-password'" required placeholder="请输入密码" :disabled="loading" />
+          </div>
           <button type="submit" class="btn-base btn-primary auth-submit" :disabled="loading">
-            {{ loading ? '登录中...' : '登录' }}
+            {{ loading ? '请稍候…' : register ? '注册' : '登录' }}
           </button>
         </form>
 
         <!-- 去注册 -->
-        <div class="auth-switch">
+        <div v-if="!register" class="auth-switch">
           <span>还没有账号？</span>
           <router-link to="/register" class="auth-link">立即注册</router-link>
         </div>
 
+        <div v-else class="auth-switch"><router-link to="/login" class="auth-link">已有账号，去登录</router-link></div>
         <p class="auth-note text-muted">
-          用户名需已在云端 user_configs 中添加，否则无法登录
+          游客和登录账号的数据分别保存。旧云端数据需核验归属后迁移。
         </p>
       </div>
     </div>
@@ -75,41 +80,48 @@
 </template>
 
 <script setup lang="ts">
-/**
- * 登录页 - 仅用户名登录
- * 流程：输入用户名 → 查 Supabase user_configs 是否存在该 user_name，存在即登录。
- * 复用 settings-sub-page 骨架与 input-base/btn-primary/glass-card 控件，三主题自动跟随。
- */
 defineOptions({ name: 'Login' })
+const props = defineProps<{ register?: boolean }>()
 
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { useAuthStore } from '@/modules/auth/auth-store'
 import { useBreakpoint } from '@/composables/use-breakpoint'
 
 const router = useRouter()
+function back() {
+  if (window.history.state?.back) router.back()
+  else void router.replace('/mine')
+}
 const authStore = useAuthStore()
 const { isDesktop } = useBreakpoint()
 
 const username = ref('')
 const loading = ref(false)
 
-/** 登录：校验用户名是否存在于云端 user_configs */
+const password = ref('')
 async function handleLogin(): Promise<void> {
   if (loading.value) return
-  if (!username.value.trim()) { ElMessage.warning('请输入用户名'); return }
+  if (!username.value.trim()) { ElMessage.warning('请输入邮箱'); return }
   loading.value = true
   try {
-    const res = await authStore.loginByUserName(username.value)
+    const res = await (props.register ? authStore.register : authStore.login)(username.value, password.value)
+    if (res.confirmEmail) {
+      ElMessage.success('请查收确认邮件，确认后登录')
+      await router.replace('/login')
+      return
+    }
     if (res.ok) {
       ElMessage.success('登录成功')
       // 按浏览器视口判断目标页：桌面端跳 PC 首页 /pc，移动端跳默认首页 /
-      router.replace(isDesktop.value ? '/pc' : '/')
+      window.history.replaceState(null, '', router.resolve(isDesktop.value ? '/pc' : '/').href)
+      window.location.reload()
     } else {
       ElMessage.warning(res.error || '登录失败')
     }
   } finally {
+    password.value = ''
     loading.value = false
   }
 }
@@ -228,4 +240,18 @@ async function handleLogin(): Promise<void> {
   }
   .auth-title { font-size: var(--font-lg); }
 }
+
+.auth-page .auth-card { width: 100%; }
+.auth-page .auth-submit { min-height: 46px; }
+.auth-page .auth-link { display: inline-flex; align-items: center; min-height: 44px; }
+@media (min-width: 1024px) {
+  .auth-page .auth-card { padding: 32px 38px; max-width: 460px; margin-block: auto; }
+  .auth-page .settings-header .header-placeholder { display: none; }
+  .auth-page .settings-body { padding: 12px 0 32px; }
+}
+@media (max-height: 650px) {
+  .auth-card .auth-logo { display: none; }
+  .auth-page .auth-card { padding: 16px; margin: 0 auto; gap: 12px; }
+}
+
 </style>

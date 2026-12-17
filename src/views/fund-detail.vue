@@ -428,4 +428,13 @@ watch(() => route.params.code, (code) => {
   border-color: var(--color-primary);
   background: var(--color-primary-glow);
 }
+
+@media (min-width: 1024px) {
+  .float-nav-prev { left: max(6px, calc(50vw - 624px)); }
+  .float-nav-next { right: max(6px, calc(50vw - 624px)); }
+}
+@media (max-width: 1023px) {
+  .float-nav { width: 44px; height: 44px; }
+}
+
 </style>

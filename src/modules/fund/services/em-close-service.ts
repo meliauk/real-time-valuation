@@ -1,3 +1,4 @@
+import { waitForPoll } from './poll-wait'
 /**
  * 收盘线调度（Worker①）
  *
@@ -25,7 +26,7 @@ import { fetchEmKline } from './em-kline-fetch'
 
 let registered = false
 let loopRunning = false
-let heartbeatTimer: ReturnType<typeof setTimeout> | null = null
+let controller: AbortController | undefined
 
 /** 注册 Worker①（懒，首次启动 loop 时调） */
 function ensureRegistered(): void {
@@ -41,28 +42,30 @@ export function startEmCloseLoop(): void {
   if (loopRunning) return
   ensureRegistered()
   loopRunning = true
-  void runRelayLoop()
+  controller = new AbortController()
+  void runRelayLoop(controller.signal)
 }
 
 /** 停止收盘线 loop（跨日清理/app 卸载用） */
 export function stopEmCloseLoop(): void {
   loopRunning = false
-  if (heartbeatTimer) { clearTimeout(heartbeatTimer); heartbeatTimer = null }
+  controller?.abort()
 }
 
-/** 接力循环：有缺失立刻下一轮，全齐转心跳 */
-async function runRelayLoop(): Promise<void> {
-  while (loopRunning) {
+/** 接力循环：有缺失短暂退避，全齐转心跳 */
+async function runRelayLoop(signal: AbortSignal): Promise<void> {
+  while (!signal.aborted) {
+    if (document.hidden) await waitForPoll(signal)
+    if (signal.aborted) break
     const hadMissing = await tickOnce()
-    if (!loopRunning) break
+    if (signal.aborted) break
     if (hadMissing) {
-      // 有缺失，立刻下一轮
+      // 缺失时短暂退避，防止上游快速失败形成紧密循环。
+      await waitForPoll(signal, 3000)
       continue
     }
     // 全齐，挂心跳复查
-    await new Promise<void>((resolve) => {
-      heartbeatTimer = setTimeout(() => { heartbeatTimer = null; resolve() }, FUND_LOOP_CONFIG.HEARTBEAT_INTERVAL)
-    })
+    await waitForPoll(signal, FUND_LOOP_CONFIG.HEARTBEAT_INTERVAL)
   }
 }
 

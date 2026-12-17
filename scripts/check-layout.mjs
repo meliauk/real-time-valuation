@@ -1,0 +1,118 @@
+import { readFileSync } from 'node:fs'
+import { chromium } from 'playwright-core'
+import { preview } from 'vite'
+
+const paths = [...readFileSync('src/router/index.ts', 'utf8').matchAll(/path: '([^']+)'/g)]
+  .map(match => match[1].replace(':code', '000001'))
+const { version } = JSON.parse(readFileSync('dist/version.json', 'utf8'))
+const browser = await chromium.launch({
+  channel: 'chrome', headless: true,
+  args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
+})
+const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
+const origin = server.resolvedUrls.local[0]
+const failures = []
+const selectors = {
+  '/': '.home-page', '/pc': '.pc-home', '/market': '.hub-page', '/mine': '.mine-page',
+  '/settings': '.settings-page', '/manage': '.manage-page', '/news/detail': '.news-page',
+  '/login': '.auth-page [autocomplete=current-password]', '/register': '.auth-page [autocomplete=new-password]',
+  '/charity': '.charity-page', '/fund/000001': '.fund-detail-shell',
+}
+
+async function inspect(width, height, theme) {
+  const desktop = width >= 1024
+  const page = await browser.newPage({
+    viewport: { width, height }, isMobile: !desktop, hasTouch: !desktop,
+    ...(!desktop && { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' }),
+  })
+  const label = [width, height, theme].join('-')
+  page.on('pageerror', e => failures.push([label, page.url(), e.message]))
+  await page.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort())
+  await page.addInitScript(({ version, theme }) => {
+    localStorage.jgb_startup_notice_shown = version
+    localStorage.jgb_user_settings = JSON.stringify({ theme, reduceMotion: theme === 'dark' })
+    localStorage.jgb_fund_codes = JSON.stringify(['000001','000002'])
+    localStorage.jgb_fund_names = JSON.stringify({ '000001': '超长名称基金用于检查不同屏幕下的换行和截断效果', '000002': '样本基金' })
+  }, { version, theme })
+  page.setDefaultTimeout(6000)
+  try {
+    for (const path of paths) {
+      const home = ['/', '/pc'].includes(path)
+      const expected = home ? desktop ? '/pc' : '/' : path
+      await page.goto(origin + '#' + path, { waitUntil: 'domcontentloaded' })
+      const selector = selectors[expected] ?? '.settings-sub-page:not(.auth-page)'
+      await page.waitForFunction(({ expected, selector }) => location.hash === '#' + expected && document.querySelector(selector)
+        && document.querySelectorAll('.app-main > div').length === 1
+        && !document.querySelector('.route-fade-leave-active,.route-fade-enter-active'), { expected, selector })
+      await page.waitForTimeout(120)
+      const issues = await page.evaluate(({ desktop, expected }) => {
+        const errors = []
+        const main = document.querySelector('.app-main')
+        const view = main.lastElementChild
+        const full = ['/login','/register','/news/detail'].includes(expected) || expected.startsWith('/fund/')
+        if (document.querySelectorAll('.desk-bar').length !== Number(desktop)) errors.push('desktop navigation')
+        const nav = document.querySelector('.bottom-nav')
+        if (!!nav !== (!desktop && !full)) errors.push('bottom navigation')
+        if (desktop && main.clientWidth < innerWidth * 0.9) errors.push('desktop constrained')
+        if (view.getBoundingClientRect().bottom > innerHeight + 2 || document.documentElement.scrollWidth > innerWidth) errors.push('viewport')
+        if (expected === '/settings') {
+          const items = [...view.querySelectorAll('.entry-item')]
+          if (items.length !== 8 || new Set(items.map(el => el.offsetLeft)).size !== (desktop ? 4 : 1)) errors.push('settings grid')
+        }
+        for (const el of view.querySelectorAll('.settings-body,.manage-body,.entry-item,.setting-item,.about-row,.sync-row,.auth-card,.detail-body,.desk-inner,.charity-body,.news-header,.fund-op-card')) {
+          if (el.clientWidth && el.scrollWidth > el.clientWidth + 3) errors.push('overflow ' + el.className)
+        }
+        const body = view.querySelector('.settings-body,.manage-body,.charity-body,.mine-body')
+        const indices = view.querySelector('.index-bar')
+        if (indices && nav && innerHeight > 560 && indices.getBoundingClientRect().bottom > nav.getBoundingClientRect().top) errors.push('index bar hidden')
+        if (expected === '/' && view.querySelector('.fund-list-scroll').clientHeight < 90) errors.push('fund list too short')
+        if (body && nav && body.getBoundingClientRect().bottom > nav.getBoundingClientRect().top + 1) errors.push('covered by bottom navigation')
+        return [...new Set(errors)]
+      }, { desktop, expected })
+      if (issues.length) failures.push([label, path, ...issues])
+      if (process.env.LAYOUT_SHOTS && ['/settings','/settings/appearance','/fund/000001','/market','/manage','/charity','/'].includes(path)) {
+        await page.screenshot({ path: process.env.LAYOUT_SHOTS + '/' + label + path.replaceAll('/','-') + '.png' })
+      }
+    }
+    await page.goto(origin + '#/settings')
+    await page.locator('.settings-page .reset-icon-btn').click()
+    await page.locator('.modal-card .btn-cancel').click()
+    await page.locator('.settings-page a[href$="/settings/about"]').click()
+    await page.locator('.settings-sub-page .about-info').waitFor()
+    await page.locator('.settings-sub-page .back-btn').click()
+    await page.locator('.settings-page').waitFor()
+    await page.locator('.settings-page a[href$="/settings/data"]').click()
+    await page.locator('.settings-sub-page .btn-danger').click()
+    await page.locator('.modal-card .btn-cancel').click()
+    await page.locator('.settings-sub-page .all-settings').click()
+    await page.locator('.settings-page a[href$="/settings/appearance"]').click()
+    await page.locator('.theme-btn:not(.active)').click()
+    await page.waitForFunction(old => document.documentElement.classList.contains('light') !== (old === 'light'), theme)
+    if (width === 1440) {
+      await page.goto(origin + '#/pc')
+      await page.waitForSelector('.pc-home')
+      await page.setViewportSize({ width: 390, height: 800 })
+      await page.waitForSelector('.home-page')
+      await page.setViewportSize({ width, height })
+      await page.waitForSelector('.pc-home')
+    }
+    console.log(label, paths.length, 'routes checked')
+  } catch (error) {
+    failures.push([label, page.url(), error.message.slice(0,300)])
+  } finally {
+    await page.close()
+  }
+}
+
+try {
+  for (const theme of ['light','dark']) {
+    await Promise.all([[320,568],[360,640],[390,844],[768,1024],[844,390],[1024,768],[1440,900]].map(([w,h]) => inspect(w,h,theme)))
+  }
+  if (failures.length) {
+    console.error(failures)
+    process.exitCode = 1
+  }
+} finally {
+  await browser.close()
+  await server.close()
+}

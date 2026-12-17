@@ -7,12 +7,12 @@ import { ref, onMounted, onUnmounted } from 'vue'
 
 const MOBILE_QUERY = '(max-width: 767px)'
 const TABLET_QUERY = '(min-width: 768px) and (max-width: 1023px)'
-const DESKTOP_QUERY = '(min-width: 1024px)'
+export const DESKTOP_QUERY = '(min-width: 1024px)'
 
 export function useBreakpoint() {
   const isMobile = ref(false)
   const isTablet = ref(false)
-  const isDesktop = ref(true)
+  const isDesktop = ref(window.matchMedia(DESKTOP_QUERY).matches)
 
   let mobileMql: MediaQueryList | null = null
   let tabletMql: MediaQueryList | null = null

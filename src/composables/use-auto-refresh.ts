@@ -59,6 +59,7 @@ export function useAutoRefresh() {
 
   /** 交易时段内刷新逻辑 */
   async function tradingHoursRefresh(): Promise<void> {
+    if (document.hidden) return
     inTradingHours.value = isTradingHours()
     // 非交易时段或非交易日不刷新（转由收盘后轮询处理）
     if (!inTradingHours.value || !isCnTradingDay()) return
@@ -85,6 +86,7 @@ export function useAutoRefresh() {
 
   /** 收盘后低频轮询 - 直到所有基金确认净值后自动停止 */
   async function postMarketPoll(): Promise<void> {
+    if (document.hidden) return
     // 如果已进入交易时段，无需收盘轮询
     if (isTradingHours() && isCnTradingDay()) {
       stopPostMarketPoll()

@@ -35,7 +35,7 @@
  * 数据来自 holdingStore.pendingOnly（仅 status===Pending），取消调用 cancelPendingAction。
  */
 import { computed } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { useHoldingStore } from '@/modules/holding/holding-store'
 import { useFundStore } from '@/modules/fund/fund-store'
 import { useSettingsStore } from '@/modules/settings/settings-store'

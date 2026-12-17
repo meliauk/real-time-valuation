@@ -1,0 +1,21 @@
+[Unit]
+Description=Fund NAV collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=fund-api
+Group=fund-api
+WorkingDirectory=/apps/fund-api/current
+EnvironmentFile=/etc/fund-api.env
+ExecStart=/apps/fund-api/node/bin/node --max-old-space-size=96 dist/worker.js
+Restart=on-failure
+RestartSec=60
+MemoryMax=160M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

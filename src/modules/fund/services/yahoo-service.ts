@@ -1,3 +1,4 @@
+import { waitForPoll } from './poll-wait'
 /**
  * Yahoo 综合线调度（Worker③）
  *
@@ -12,7 +13,7 @@
  * 代理熔断：任一请求命中 proxyFailed 即设全局冷却，期间转长心跳降频，不再密集重试。
  * 首屏占位：所有 T+2 基金 realtimeGszzl 置0（常驻显示，数据到位后由 recompute 覆盖），只做一次。
  *
- * 接力 loop：close 有缺失立刻下一轮；close 全齐且 realtime 完成转心跳。
+ * 接力 loop：close 有缺失短暂退避；close 全齐且 realtime 完成转心跳。
  */
 
 import { workerManager } from '@/shared/worker/worker-manager'
@@ -28,7 +29,7 @@ import { runConcurrent } from '@/shared/net/rate-limiter'
 
 let registered = false
 let loopRunning = false
-let heartbeatTimer: ReturnType<typeof setTimeout> | null = null
+let controller: AbortController | undefined
 let placeholderSet = false
 
 function ensureRegistered(): void {
@@ -44,13 +45,14 @@ export function startYahooLoop(): void {
   if (loopRunning) return
   ensureRegistered()
   loopRunning = true
-  void runRelayLoop()
+  controller = new AbortController()
+  void runRelayLoop(controller.signal)
 }
 
 /** 停止 Yahoo 线 loop */
 export function stopYahooLoop(): void {
   loopRunning = false
-  if (heartbeatTimer) { clearTimeout(heartbeatTimer); heartbeatTimer = null }
+  controller?.abort()
 }
 
 /** search 回调：调 Worker③ 'yahoo-search'（注入给 guessYahooSymbol） */
@@ -70,21 +72,19 @@ const searchViaWorker: SearchYahooSymbol = async (keyword, count, includeEtf) =>
  *  免费代理偶发宕机几分钟，停摆/长间隔会错过恢复时机；3s 短间隔恢复后几秒内即可取到数据。 */
 const RETRY_INTERVAL = 3 * 1000
 
-async function runRelayLoop(): Promise<void> {
-  while (loopRunning) {
+async function runRelayLoop(signal: AbortSignal): Promise<void> {
+  while (!signal.aborted) {
+    if (document.hidden) await waitForPoll(signal)
+    if (signal.aborted) break
     const hadMissing = await tickOnce()
-    if (!loopRunning) break
+    if (signal.aborted) break
     if (hadMissing) {
       // 有未取到的股（含代理全挂）：3s 后立即重试，不限次数直到拿到数据
-      await new Promise<void>((resolve) => {
-        heartbeatTimer = setTimeout(() => { heartbeatTimer = null; resolve() }, RETRY_INTERVAL)
-      })
+      await waitForPoll(signal, RETRY_INTERVAL)
       continue
     }
     // 全齐：挂起心跳定期复查（实时价在变 + 应对新基金/跨日清缓存）
-    await new Promise<void>((resolve) => {
-      heartbeatTimer = setTimeout(() => { heartbeatTimer = null; resolve() }, FUND_LOOP_CONFIG.HEARTBEAT_INTERVAL)
-    })
+    await waitForPoll(signal, FUND_LOOP_CONFIG.HEARTBEAT_INTERVAL)
   }
 }
 

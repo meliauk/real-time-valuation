@@ -39,6 +39,8 @@
 </template>
 
 <script setup lang="ts">
+import { ElDialog } from 'element-plus/es/components/dialog/index'
+import 'element-plus/es/components/dialog/style/css'
 import { ref, onMounted } from 'vue'
 
 const visible = ref(false)

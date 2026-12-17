@@ -2,7 +2,7 @@
   <div class="manage-page">
     <!-- 固定头部 -->
     <header class="manage-header glass-card">
-      <button class="back-btn" @click="router.back()">
+      <button class="back-btn" @click="goBack">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="15 18 9 12 15 6"/>
         </svg>
@@ -136,7 +136,7 @@
 <script setup lang="ts">
 import { ref, computed, reactive } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { useFundStore } from '@/modules/fund/fund-store'
 import { useHoldingStore } from '@/modules/holding/holding-store'
 import { removeKnownManager } from '@/composables/use-manager-check'
@@ -144,6 +144,11 @@ import { confirm } from '@/composables/use-confirm'
 import PendingPlanList from '@/components/shared/pending-plan-list.vue'
 
 const router = useRouter()
+function goBack() {
+  if (window.history.state?.back) router.back()
+  else void router.replace('/')
+}
+
 const fundStore = useFundStore()
 const holdingStore = useHoldingStore()
 
@@ -237,9 +242,8 @@ function toggleForm(code: string, type: 'add' | 'reduce' | 'edit'): void {
       const v = fundStore.getValuation(code)
       const holdAmt = holdingStore.getFundHoldingAmount(code, v?.dwjz, v?.gszzl, v?.isEstimated)
       if (holdAmt > 0) {
-        const principal = holdingStore.getPrincipal(code)
         formData[code].holdingAmount = parseFloat(holdAmt.toFixed(2))
-        formData[code].totalProfit = parseFloat((holdAmt - principal).toFixed(2))
+        formData[code].totalProfit = holdingStore.getFundAccumulatedProfit(code, v?.dwjz, v?.gszzl, v?.isEstimated)
       } else {
         formData[code].holdingAmount = ''
         formData[code].totalProfit = ''
@@ -270,7 +274,7 @@ function getReferenceNav(code: string): number {
 function calcPrincipal(code: string): number {
   const d = formData[code]
   if (!d) return 0
-  return Math.max(0, (d.holdingAmount || 0) - (d.totalProfit || 0))
+  return holdingStore.editedPrincipal(code, d.holdingAmount || 0, d.totalProfit || 0)
 }
 
 function submitAdd(code: string): void {
@@ -300,15 +304,11 @@ function submitReduce(code: string): void {
 function submitEdit(code: string): void {
   const d = formData[code]
   if (!d.holdingAmount || d.holdingAmount <= 0) { ElMessage.warning('请输入持仓金额'); return }
-  const nav = getReferenceNav(code)
-  const refNav = nav > 0 ? nav : 1
-  const estimatedShares = d.holdingAmount / refNav
   const v = fundStore.getValuation(code)
-  holdingStore.addHoldingDirect(
-    code, estimatedShares, refNav, d.holdingAmount,
-    d.totalProfit === '' ? 0 : d.totalProfit,
-    { gszzl: v?.gszzl, isEstimated: v?.isEstimated, jzrq: v?.jzrq },
-  )
+  if (!holdingStore.replaceHolding(code, d.holdingAmount, d.totalProfit || 0, v)) {
+    ElMessage.warning('请检查金额和收益，投入本金应大于零')
+    return
+  }
   ElMessage.success('持仓已更新')
   closeForm(code)
 }
@@ -590,4 +590,22 @@ async function confirmDelete(code: string): Promise<void> {
 @media (max-width: 767px) {
   .manage-body { padding: var(--spacing-sm); }
 }
+
+.manage-body > * { flex: none; }
+.batch-bar, .card-btns { flex-wrap: wrap; }
+.card-info, .card-data { min-width: 0; }
+@media (min-width: 1024px) {
+  .fund-cards { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }
+  .manage-page .manage-header, .manage-body .batch-bar { padding: 16px 22px; }
+  .fund-cards .fund-op-card { padding: 22px; }
+  .fund-op-card .op-btn { min-height: 38px; font-size: 14px; }
+  .manage-body .empty-tip { min-height: 240px; }
+}
+@media (max-width: 480px) {
+  .manage-page .manage-body { padding-inline: 0; }
+  .batch-bar { gap: 8px; }
+  .batch-actions { flex-wrap: wrap; }
+  .card-btns .op-btn { padding-inline: 6px; }
+}
+
 </style>

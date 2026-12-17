@@ -35,7 +35,7 @@ import { fetchTop10FromPingzhong } from '@/modules/fund/holdings/pingzhong-holdi
 import type { PingzhongPreloaded } from '@/modules/fund/holdings/pingzhong-holdings-fetch'
 import { generateIntradayPoints } from '@/modules/fund/intraday/intraday-points'
 import { fetchIntradayEstimate } from '@/modules/fund/intraday/intraday-estimate-fetch'
-import { batchGetValuation } from '@/modules/fund/valuation/fund-valuation-merge'
+import { batchGetValuation, getFundValuation } from '@/modules/fund/valuation/fund-valuation-merge'
 import { getFundType } from '@/modules/fund/catalog/fund-code-catalog'
 import { useCacheStore } from '@/modules/fund/cache-store'
 import { useHoldingStore } from '@/modules/holding/holding-store'
@@ -254,10 +254,11 @@ export const useFundStore = defineStore('fund', () => {
         // 仅保留 date 仍等于该市场当前交易日的条目；旧交易日数据丢弃，交 loop 重取/写 closed。
         // ⚠️ 必须逐条：旧实现用单个 STOCK_REALTIME_DATE 戳判定，非交易日回退到上一交易日导致
         //    周五实时在周六被误判有效（stored===rtDay）而整体恢复，显示周五涨跌——跨日显示异常根因。
+        const days = new Map<string, string>()
         const kept = new Map<string, StockQuoteInfo>()
         let changed = false
         for (const [code, info] of Object.entries(raw)) {
-          if (!info || !realtimeEntryStillValid(info)) { changed = true; continue }
+          if (!info || !realtimeEntryStillValid(info, days)) { changed = true; continue }
           kept.set(code, info)
         }
         stockRealtimeCache.value = kept
@@ -277,11 +278,16 @@ export const useFundStore = defineStore('fund', () => {
    *  各市场交易日独立计算：美股周五实时在北京周六 currentTradingDay('US')=Friday 仍有效。
    *  closed 占位（休盘 changeRate=null date=null）一律保留——loop 写入的当日休市标记无需过期。
    *  缺 market/date 且非 closed 的（异常数据）视为过期丢弃。 */
-  function realtimeEntryStillValid(info: StockQuoteInfo): boolean {
+  function realtimeEntryStillValid(info: StockQuoteInfo, days: Map<string, string>): boolean {
     if (info.closed) return true
     if (!info.market) return false
     const tz = stockMarketToTz(info.market)
-    const curTd = resolveMarketTradingDays(tz).currentTradingDay
+    // 仅在同一轮同步扫描中复用市场日期，下一轮重新判定跨日。
+    let curTd = days.get(tz)
+    if (!curTd) {
+      curTd = resolveMarketTradingDays(tz).currentTradingDay
+      days.set(tz, curTd)
+    }
     return !!info.date && info.date === curTd
   }
 
@@ -478,6 +484,7 @@ export const useFundStore = defineStore('fund', () => {
   async function recomputeFundsForStocks(stockCodes: Iterable<string>): Promise<void> {
     const settingsStore = useSettingsStore()
     const predictionEnabled = settingsStore.enablePrediction
+    const days = new Map<string, string>()
     const affectedFunds = fundsHoldingStocks(stockCodes)
     for (const [fundCode, holdings] of affectedFunds) {
       const v = valuationMap.value.get(fundCode)
@@ -489,7 +496,9 @@ export const useFundStore = defineStore('fund', () => {
       if (v.delayDays === 2 && v.isEstimated) {
         const gszzl = computeEstimatedGszzlFromPrevDay(holdings, stockPrevDayCache.value)
         if (gszzl != null) {
+          v.rateMissing = false
           v.gszzl = gszzl
+          v.rateSource = '持仓'
           if (v.dwjz > 0) v.gz = v.dwjz * (1 + gszzl / 100)
           estimatedGszzlMap.value.set(fundCode, gszzl)
           persistEstimatedGszzlMap()  // 落盘供下次重启 seedFromCache 恢复（T+2 今日涨跌首屏不 --）
@@ -515,7 +524,7 @@ export const useFundStore = defineStore('fund', () => {
         // 加权前按其所属市场当前交易日校验 date：丢弃旧交易日数据（防跨日过期清理漏网时旧涨跌被加权显示）。
         // 各市场独立判定（美股周五实时在周六仍有效）。closed 占位（休盘 changeRate=null）本就不进加权。
         if (info.changeRate == null) continue
-        if (!realtimeEntryStillValid(info)) { allHoldingsCached = false; continue }
+        if (!realtimeEntryStillValid(info, days)) { allHoldingsCached = false; continue }
         realtimeMapForFund.set(h.stockCode, info)
       }
       const rtGszzl = computeEstimatedGszzlFromPrevDay(holdings, realtimeMapForFund)
@@ -782,7 +791,6 @@ export const useFundStore = defineStore('fund', () => {
 
   /** 请求单只基金估值（写 valuationMap + 更新盘中分时） */
   async function fetchValuation(fundCode: string): Promise<FundValuation | null> {
-    const { getFundValuation } = await import('@/modules/fund/valuation/fund-valuation-merge')
     const data = await getFundValuation(fundCode, getFundType)
     if (data) {
       valuationMap.value.set(fundCode, data)
@@ -845,10 +853,13 @@ export const useFundStore = defineStore('fund', () => {
         //   ⚠️ 必须同时满足 existingFresh：只比 isEstimated 不比日期时，T+1 次日 fundgz 一出估算
         //   就会继承昨日确认值，今日涨跌幅永久冻结（表现为"清缓存才恢复"）。
         if (existing && existingFresh && !existing.isEstimated && valuation.isEstimated) {
+          valuation.rateMissing = existing.rateMissing
+          valuation.dwjz = existing.dwjz
           valuation.isEstimated = false
           valuation.confirmedGszzl = existing.confirmedGszzl
           valuation.jzrq = existing.jzrq
           valuation.gszzl = existing.gszzl   // 今日涨跌维持确认值，不被盘中估算覆盖
+          valuation.rateSource = existing.rateSource
           valuation.gz = existing.gz
           if (intradayMap.value[code]) intradayMap.value = { ...intradayMap.value, [code]: [] }
         }
@@ -857,14 +868,20 @@ export const useFundStore = defineStore('fund', () => {
         // 该 Map 自带美股基准日戳、跨日已在 restore/clearCrossDayCaches 清空，不会带来旧值。
         if (valuation.delayDays === 2 && valuation.isEstimated) {
           const estGszzl = estimatedGszzlMap.value.get(code)
-          if (existing && isSameBaseDayAsLastRefresh() && existing.gszzl !== 0) {
+          if (existing?.isEstimated && !existing.rateMissing && isSameBaseDayAsLastRefresh() && Number.isFinite(existing.gszzl)) {
+            valuation.rateMissing = existing.rateMissing
             valuation.gszzl = existing.gszzl
+            valuation.rateSource = existing.rateSource
             valuation.gz = existing.gz
           } else if (estGszzl != null) {
+            valuation.rateMissing = false
             valuation.gszzl = estGszzl
+            valuation.rateSource = '持仓'
             if (valuation.dwjz > 0) valuation.gz = valuation.dwjz * (1 + estGszzl / 100)
           } else {
+            valuation.rateMissing = true
             valuation.gszzl = 0
+            valuation.rateSource = undefined
             valuation.gz = 0
           }
         }
@@ -881,8 +898,10 @@ export const useFundStore = defineStore('fund', () => {
         if (valuation.delayDays !== 2 && valuation.isEstimated && !valuation.gztime
             && valuation.gszzl === 0 && existing?.isEstimated) {
           const existingDate = existing.gztime?.substring(0, 10) || ''
-          if (existingDate === getTodayStr() && existing.gszzl !== 0) {
+          if (existingDate === getTodayStr() && !existing.rateMissing && Number.isFinite(existing.gszzl)) {
+            valuation.rateMissing = existing.rateMissing
             valuation.gszzl = existing.gszzl
+            valuation.rateSource = existing.rateSource
             valuation.gz = existing.gz
             valuation.gztime = existing.gztime
           }
@@ -931,7 +950,9 @@ export const useFundStore = defineStore('fund', () => {
           // 该 Map 仍有本基金条目即说明是当日推算，保留不归零，否则本轮取数失败会闪回 0.00%。
           if (v.delayDays === 2 && v.isEstimated && estimatedGszzlMap.value.has(code)) continue
           v.isEstimated = true
+          v.rateMissing = true
           v.gszzl = 0
+          v.rateSource = undefined
           v.gz = 0
         }
       }
@@ -997,10 +1018,11 @@ export const useFundStore = defineStore('fund', () => {
   function expireStaleRealtimeCache(): void {
     const cur = stockRealtimeCache.value
     if (cur.size === 0) return
+    const days = new Map<string, string>()
     const kept = new Map<string, StockQuoteInfo>()
     let changed = false
     for (const [code, info] of cur) {
-      if (!info || !realtimeEntryStillValid(info)) { changed = true; continue }
+      if (!info || !realtimeEntryStillValid(info, days)) { changed = true; continue }
       kept.set(code, info)
     }
     if (changed) {
@@ -1045,7 +1067,9 @@ export const useFundStore = defineStore('fund', () => {
     for (const [, v] of valuationMap.value) {
       if (isValuationFresh(v)) continue
       v.isEstimated = true
+      v.rateMissing = true
       v.gszzl = 0
+      v.rateSource = undefined
       v.gz = 0
       v.gztime = ''
       v.realtimeGszzl = undefined
@@ -1103,9 +1127,10 @@ export const useFundStore = defineStore('fund', () => {
     if (fundCodes.value.length === 0) return
     const updates: Record<string, IntradayPoint[]> = {}
     let hasUpdate = false
+    const codes = fundCodes.value.filter(code => valuationMap.value.get(code)?.delayDays !== 2)
     const BATCH = INTRADAY_CONFIG.FETCH_BATCH
-    for (let i = 0; i < fundCodes.value.length; i += BATCH) {
-      const batch = fundCodes.value.slice(i, i + BATCH)
+    for (let i = 0; i < codes.length; i += BATCH) {
+      const batch = codes.slice(i, i + BATCH)
       const results = await Promise.allSettled(batch.map(code => fetchIntradayEstimate(code)))
       for (let j = 0; j < results.length; j++) {
         const r = results[j]
@@ -1134,9 +1159,10 @@ export const useFundStore = defineStore('fund', () => {
    *  T+2 未确认基金用缓存的推算 gszzl 覆盖，避免首屏显示 0。仅今日缓存。 */
   function seedFromCache(cacheMap: Map<string, FundCache>): void {
     const today = getTodayStr()
+    const subscribed = new Set(fundCodes.value)
     let seeded = false
     for (const [code, cache] of cacheMap) {
-      if (!cache.valuation || !fundCodes.value.includes(code)) continue
+      if (!cache.valuation || !subscribed.has(code)) continue
       if (cache.cachedDate !== today) continue
       // 二次防线：cachedDate 只记录「写盘时刻」，不代表估值内容属于今日。历史遗留缓存
       // （旧版本 recompute 无条件盖今日戳写入的）仍可能带昨日 gszzl/jzrq——此处按估值内容
@@ -1151,10 +1177,14 @@ export const useFundStore = defineStore('fund', () => {
       if (cache.valuation.delayDays === 2 && cache.valuation.isEstimated) {
         const estGszzl = estimatedGszzlMap.value.get(code)
         if (estGszzl != null) {
+          cache.valuation.rateMissing = false
           cache.valuation.gszzl = estGszzl
+          cache.valuation.rateSource = '持仓'
           if (cache.valuation.dwjz > 0) cache.valuation.gz = cache.valuation.dwjz * (1 + estGszzl / 100)
         } else {
+          cache.valuation.rateMissing = true
           cache.valuation.gszzl = 0
+          cache.valuation.rateSource = undefined
           cache.valuation.gz = 0
           cache.valuation.realtimeGszzl = undefined
           cache.valuation.realtimeSource = undefined

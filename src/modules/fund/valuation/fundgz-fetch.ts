@@ -17,8 +17,8 @@
  */
 
 import type { FundValuation } from '@/modules/fund/fund-types'
-import { API_URLS, FUND_VALUATION_CONFIG } from '@/config/constants'
-import { jsonpRequest, genCallbackName } from '@/shared/net/jsonp-main'
+import { FUND_VALUATION_CONFIG } from '@/config/constants'
+import { loadSinaSeries } from '../intraday/sina-series'
 import { safeParseFloat } from '@/shared/utils/safe-math'
 import { isValidFundCode } from '@/shared/utils/validation'
 
@@ -40,25 +40,10 @@ export async function fetchFundgz(fundCode: string): Promise<FundValuation | nul
   return null
 }
 
-/** 新浪盘中估值原始项 */
-interface SinaNetworthPoint {
-  min_time?: string
-  pre_nav?: number | string
-  growthrate?: number | string
-  pre_date?: string
-}
-
-/**
- * 调新浪盘中估值接口，取末项构建 FundValuation。
- * networth 为空（QDII 无盘中估值）或解析失败 → 抛错让上层重试/兜底。
- */
+/** 提取共享分时序列的最新估值 */
 async function fetchSinaEstimate(fundCode: string): Promise<FundValuation | null> {
-  const callbackName = genCallbackName('jsonp_sina_gz')
-  const url = `${API_URLS.INTRADAY_ESTIMATE}?symbol=${fundCode}&callback=${callbackName}`
-
-  const response: any = await jsonpRequest<any>(url, callbackName, FUND_VALUATION_CONFIG.FUNDGZ_TIMEOUT)
-
-  const networth: SinaNetworthPoint[] | undefined = response?.result?.data?.networth
+  const data = await loadSinaSeries(fundCode)
+  const networth = data?.networth
   if (!Array.isArray(networth) || networth.length === 0) return null
 
   // 末条为最新盘中点
@@ -67,7 +52,8 @@ async function fetchSinaEstimate(fundCode: string): Promise<FundValuation | null
   if (!Number.isFinite(gz) || gz <= 0) return null
 
   // growthrate 是小数（0.025），转百分比（2.5）
-  const gszzl = Math.round(safeParseFloat(last.growthrate) * 100 * 100) / 100
+  if (last.growthrate == null || String(last.growthrate).trim() === '' || !Number.isFinite(Number(last.growthrate))) return null
+  const gszzl = Math.round(Number(last.growthrate) * 100 * 100) / 100
 
   // gztime：pre_date + min_time（如 "2026-07-21 11:31"，去掉秒）
   let gztime = ''
@@ -79,12 +65,13 @@ async function fetchSinaEstimate(fundCode: string): Promise<FundValuation | null
 
   return {
     fundcode: fundCode,
-    name: response?.result?.data?.name || response?.result?.data?.fund_name || '',
+    name: data?.name || data?.fund_name || '',
     gztime,
     gz,
     dwjz: gz, // 新浪无独立确认净值，merge 层会用 pingzhongdata 覆盖
     gszzl,
     jzrq: last.pre_date || '',
     isEstimated: true,
+    rateSource: '新浪',
   }
 }

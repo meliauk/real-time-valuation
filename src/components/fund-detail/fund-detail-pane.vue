@@ -11,7 +11,8 @@
           <span class="header-code font-number">{{ fundCode }}</span>
         </div>
         <div class="header-rate">
-          <span :class="['rate-big font-number', rateColor]">{{ rateSign }}{{ currentGszzl.toFixed(2) }}%</span>
+          <span v-if="!hasCurrentRate" class="rate-big font-number">--</span>
+          <span v-else :class="['rate-big font-number', rateColor]">{{ rateSign }}{{ currentGszzl.toFixed(2) }}%</span>
         </div>
       </div>
       <div class="header-meta">
@@ -110,7 +111,7 @@
               <label class="form-label">累计收益</label>
               <input v-model.number="opForm.totalProfit" type="number" class="form-input" placeholder="元（正盈负亏）" />
             </div>
-            <div class="form-hint">投入本金 = ¥{{ Math.max(0, (opForm.holdingAmount || 0) - (opForm.totalProfit || 0)).toFixed(2) }}</div>
+            <div class="form-hint">投入本金 = ¥{{ holdingStore.editedPrincipal(fundCode, opForm.holdingAmount || 0, opForm.totalProfit || 0).toFixed(2) }}</div>
             <div class="form-actions">
               <button class="form-btn form-cancel" @click="closeOp">取消</button>
               <button class="form-btn form-confirm" @click="submitEdit">确认修改</button>
@@ -124,7 +125,7 @@
     </section>
 
     <!-- B. 走势图 -->
-    <section class="section glass-card">
+    <section class="section glass-card trend-section">
       <div class="chart-mode-toggle">
         <button :class="['seg-btn', chartMode === 'intraday' ? 'seg-active' : '']" @click="chartMode = 'intraday'">当日走势</button>
         <button :class="['seg-btn', chartMode === 'history' ? 'seg-active' : '']" @click="chartMode = 'history'">历史走势</button>
@@ -153,6 +154,13 @@
       </div>
       <Transition name="collapse">
         <div v-if="showInfo">
+          <div class="nav-check" role="status">
+            腾讯净值
+            <template v-if="navCheck">
+              {{ navCheck.nav }} · {{ navCheck.navDate }} · {{ detailLoading ? '等待历史净值' : compareNav(navCheck, historyData) }}
+            </template>
+            <template v-else>{{ navStatus }}</template>
+          </div>
           <div v-if="detailLoading" class="loading-tip"><span class="animate-breathe">加载中...</span></div>
           <template v-else-if="fundInfo">
             <!-- 基本信息 -->
@@ -296,13 +304,14 @@
  */
 import { ref, computed, watch, onMounted, reactive, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { chartLibState, loadFundDetailChart } from './chart-lib'
 import { useFundStore } from '@/modules/fund/fund-store'
 import { useHoldingStore } from '@/modules/holding/holding-store'
 import { useSettingsStore } from '@/modules/settings/settings-store'
 import type { FundAllHoldings, HoldingDetailItem } from '@/modules/fund/fund-types'
 import type { FundFullInfo as FundInfo } from '@/modules/fund/services/fund-full-data-fetch'
+import { compareNav, getTencentNav, type TencentNav } from '@/modules/fund/services/stock-sdk'
 import { getFundFullData } from '@/modules/fund/services/fund-full-data-fetch'
 import { fetchIntradayEstimate } from '@/modules/fund/intraday/intraday-estimate-fetch'
 import { getPreviousTradingDay, getTodayStr, isCnTradingDay } from '@/modules/fund/valuation/cn-trading-day'
@@ -362,6 +371,11 @@ const fundName = computed(() => fundStore.resolveFundName(fundCode.value))
 
 // ===== 估值数据 =====
 const isEstimated = computed(() => fundStore.getValuation(fundCode.value)?.isEstimated ?? true)
+const hasCurrentRate = computed(() => {
+  const v = fundStore.getValuation(fundCode.value)
+  return !!v && !v.rateMissing && (!v.isEstimated || !!v.gztime || v.gszzl !== 0
+    || (v.delayDays === 2 && fundStore.estimatedGszzlMap.has(fundCode.value)))
+})
 const currentGszzl = computed(() => fundStore.getValuation(fundCode.value)?.gszzl ?? 0)
 const delayDays = computed(() => fundStore.getValuation(fundCode.value)?.delayDays ?? 1)
 /** 确认类型中文标签（当日确认 / 次日确认），替代不直观的「T+1/T+2」 */
@@ -418,9 +432,8 @@ const todayProfit = computed(() => {
   return holdingStore.calcFundTodayProfit(fundCode.value, 0, v?.dwjz, v?.gszzl, v?.isEstimated, holdingStore.resolveGszzlDate(v))
 })
 const totalProfit = computed(() => {
-  if (holdingAmount.value <= 0) return 0
-  const principal = holdingStore.getPrincipal(fundCode.value)
-  return holdingAmount.value - principal
+  const v = fundStore.getValuation(fundCode.value)
+  return holdingStore.getFundAccumulatedProfit(fundCode.value, v?.dwjz, v?.gszzl, v?.isEstimated)
 })
 const totalReturnRate = computed(() => {
   const principal = holdingStore.getPrincipal(fundCode.value)
@@ -473,15 +486,11 @@ function submitReduce(): void {
 
 function submitEdit(): void {
   if (!opForm.holdingAmount || opForm.holdingAmount <= 0) { ElMessage.warning('请输入持仓金额'); return }
-  const nav = referenceNav.value > 0 ? referenceNav.value : 1
-  const shares = opForm.holdingAmount / nav
   const v = fundStore.getValuation(fundCode.value)
-  holdingStore.settleAllByFund(fundCode.value)
-  holdingStore.addHoldingDirect(
-    fundCode.value, shares, nav, opForm.holdingAmount,
-    opForm.totalProfit === '' ? 0 : opForm.totalProfit,
-    { gszzl: v?.gszzl, isEstimated: v?.isEstimated, jzrq: v?.jzrq },
-  )
+  if (!holdingStore.replaceHolding(fundCode.value, opForm.holdingAmount, opForm.totalProfit || 0, v)) {
+    ElMessage.warning('请检查金额和收益，投入本金应大于零')
+    return
+  }
   ElMessage.success('持仓已更新')
   closeOp()
 }
@@ -621,6 +630,21 @@ const fundInfo = ref<FundInfo | null>(null)
 const fundAllHoldings = ref<FundAllHoldings | null>(null)
 const holdingsLoading = ref(false)
 const showInfo = ref(true)
+const navCheck = ref<TencentNav>()
+const navStatus = ref('')
+watch([fundCode, showInfo], async ([code, expanded], _, onCleanup) => {
+  navCheck.value = undefined
+  if (!expanded || !code) return
+  let current = true
+  onCleanup(() => { current = false })
+  navStatus.value = '查询中…'
+  try {
+    const quote = await getTencentNav(code)
+    if (current) navCheck.value = quote
+  } catch {
+    if (current) navStatus.value = '暂不可用'
+  }
+}, { immediate: true })
 const showHoldings = ref(true)
 
 const {
@@ -1001,6 +1025,12 @@ watch(fundCode, (code) => {
 .loading-tip { padding: 12px 0; font-size: 13px; text-align: center; }
 
 /* ===== 基金信息 ===== */
+.nav-check {
+  margin: 8px 0;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
 .info-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -1186,4 +1216,32 @@ watch(fundCode, (code) => {
 .form-slide-leave-to { max-height: 0; opacity: 0; margin-top: 0; }
 .form-slide-enter-to,
 .form-slide-leave-from { max-height: 300px; opacity: 1; }
+
+.detail-body > .section { flex-shrink: 0; min-width: 0; }
+.header-meta { flex-wrap: wrap; }
+@media (min-width: 1024px) {
+  .fund-detail-pane { height: 100%; }
+  .fund-detail-pane .detail-header { padding: 18px 24px; }
+  .detail-body {
+    display: grid;
+    grid-template-columns: minmax(0,1.45fr) minmax(0,1fr);
+    align-content: start;
+    align-items: start;
+    gap: 16px;
+    padding-block: 16px 36px;
+  }
+  .detail-body .section { padding: 20px; }
+  .detail-body .holding-section { grid-column: 1 / -1; }
+  .detail-body .trend-section { grid-column: 1; }
+  .detail-body .chart-box { height: clamp(250px,34vh,400px); }
+  .detail-body .h-card-val { font-size: 18px; }
+  .detail-body :is(.op-btn,.seg-btn) { min-height: 36px; }
+}
+@media (max-width: 767px) {
+  .detail-body .holding-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .detail-body .seg-btn { min-height: 44px; }
+  .detail-header .back-btn { display: grid; place-items: center; }
+  .detail-body { padding-bottom: calc(24px + env(safe-area-inset-bottom,0px)); }
+}
+
 </style>

@@ -109,7 +109,10 @@ html.dark {
 @media (max-width: 767px) {
   .el-dialog {
     width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
     max-height: 90vh !important;
+    max-height: calc(100dvh - 32px - env(safe-area-inset-bottom, 0px)) !important;
+    overflow-y: auto;
     border-radius: var(--radius-lg) !important;
   }
   .el-dialog__body {

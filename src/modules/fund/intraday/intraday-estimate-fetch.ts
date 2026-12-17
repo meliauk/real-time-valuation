@@ -9,8 +9,8 @@
  */
 
 import type { IntradayPoint } from '@/modules/fund/fund-types'
-import { API_URLS, INTRADAY_CONFIG } from '@/config/constants'
-import { jsonpRequest, genCallbackName } from '@/shared/net/jsonp-main'
+import { loadSinaSeries } from './sina-series'
+import { getTodayStr } from '../valuation/cn-trading-day'
 import { safeParseFloat } from '@/shared/utils/safe-math'
 import { isValidFundCode } from '@/shared/utils/validation'
 
@@ -18,17 +18,15 @@ import { isValidFundCode } from '@/shared/utils/validation'
 export async function fetchIntradayEstimate(fundCode: string): Promise<IntradayPoint[]> {
   if (!isValidFundCode(fundCode)) return []
 
-  const callbackName = genCallbackName('jsonp_sina')
-  const url = `${API_URLS.INTRADAY_ESTIMATE}?symbol=${fundCode}&callback=${callbackName}`
-
+  const today = getTodayStr()
   try {
-    const response = await jsonpRequest<any>(url, callbackName, INTRADAY_CONFIG.FETCH_TIMEOUT)
-    const networth = response?.result?.data?.networth
+    const networth = (await loadSinaSeries(fundCode, true))?.networth
+    if (today !== getTodayStr()) return []
     if (!Array.isArray(networth) || networth.length === 0) return []
 
     return networth
-      .filter((p: any) => p.min_time && p.pre_nav != null)
-      .map((p: any) => ({ time: p.min_time, value: safeParseFloat(p.pre_nav) }))
+      .filter(p => (!p.pre_date || p.pre_date === today) && typeof p.min_time === 'string' && p.min_time && p.pre_nav != null)
+      .map(p => ({ time: p.min_time!.slice(0, 5), value: safeParseFloat(p.pre_nav) }))
       .filter((p: IntradayPoint) => p.value > 0)
   } catch {
     return []

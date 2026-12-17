@@ -5,18 +5,23 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { loadFundDetailView } from '@/modules/fund/prefetch-fund-detail'
 
+// 两个首屏共用列表、搜索和资产组件，避免挂载后再串行请求整组依赖。
+import { DESKTOP_QUERY } from '@/composables/use-breakpoint'
+import Home from '@/views/home.vue'
+import PcHome from '@/views/pcHome.vue'
+
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     {
       path: '/',
       name: 'Home',
-      component: () => import('@/views/home.vue'),
+      component: Home,
     },
     {
       path: '/pc',
       name: 'PC',
-      component: () => import('@/views/pcHome.vue'),
+      component: PcHome,
     },
     {
       path: '/charity',
@@ -106,6 +111,13 @@ const router = createRouter({
       component: loadFundDetailView,
     },
   ],
+})
+
+// 直接打开、收藏链接与站内首页链接共用同一视口规则。
+router.beforeEach(to => {
+  if (to.path !== '/' && to.path !== '/pc') return
+  const path = window.matchMedia(DESKTOP_QUERY).matches ? '/pc' : '/'
+  if (path !== to.path) return { path, query: to.query, hash: to.hash }
 })
 
 export default router

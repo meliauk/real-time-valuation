@@ -1,35 +1,19 @@
-/**
- * 持仓管理 Store - 涨跌幅驱动模型
- *
- * 精度策略（方案甲）：今日收益 / 持有金额 / 累计收益三者统一以「显示涨跌幅」（displayRate 截 2 位）
- * 为唯一数据源，不用原始 >2 位精度涨跌幅。
- *
- * 三者口径（持有金额/累计收益在今日净值确认前不含今日涨跌，今日收益独立计算）：
- *   - 今日收益 = confirmedBase × displayRate(gszzl)/100（基于「未更新的昨日确认金额」算，
- *     今日净值确认推进 yesterdayAmount 后不影响今日收益——confirmedBase 是推进前的快照）
- *   - 持有金额 = 昨日持有金额（仅含已确认数据），估算时不含当日涨跌；今日净值确认前不叠加今日
- *   - 累计收益 = 持有金额 - 投入本金（随持有金额口径，今日净值确认前不含今日涨跌）
- *
- * 注意：今日收益与「持有金额增量」并不恒等——持有金额在今日确认前不变（增量=0），
- *   而今日收益已按今日涨跌算出。二者口径不同，今日收益仅在「今日净值确认、yesterdayAmount
- *   推进」后才体现进持有金额/累计收益。这是预期行为，非 bug。
- *
- * 持仓记录（Holding）在 fund-types（估值流程依赖）；操作记录/待确认操作在本板块类型。
- * 持久化用 localStorage（防抖写入 + beforeunload 兜底）。
- */
-
+// 普通交易日按披露涨幅推进。事件日单独核算现金、费用与份额，详见 settlement.ts。
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import dayjs from 'dayjs'
 import type { Holding, FundValuation } from '@/modules/fund/fund-types'
 import type { HoldingAction, PendingAction, DashboardStats } from './holding-types'
+import { fetchPingzhongTrend } from '@/modules/fund/valuation/pingzhongdata-fetch'
+import { settleRows } from './settlement'
+import Decimal from 'decimal.js'
 import { HoldingActionType, PendingActionStatus } from './holding-types'
 import { ProfitStatus } from '@/config/enums'
 import { STORAGE_KEYS } from '@/config/constants'
 import { safeParseFloat, roundMoney, displayRate } from '@/shared/utils/safe-math'
 import { generateId } from '@/shared/utils/validation'
 import { loadJSON, saveJSON, loadString, saveString } from '@/shared/cache/local-storage-io'
-import { getTodayStr, getNowStr, getPreviousNTradingDay, getTradingDayFromToday } from '@/modules/fund/valuation/cn-trading-day'
+import { getTodayStr, getNowStr, isFundDay, fundRules, getTradingDayFromToday } from '@/modules/fund/valuation/cn-trading-day'
 
 /** 持仓数据版本号 - 结构变更时递增，触发自动迁移 */
 const HOLDINGS_DATA_VERSION = 4
@@ -134,6 +118,7 @@ export const useHoldingStore = defineStore('holding', () => {
   /** 持有金额 = 昨日持有金额（仅含已确认数据），估算时不含当日涨跌 */
   function getFundHoldingAmount(fundCode: string, _dwjz?: number, _gszzl?: number, _isEstimated?: boolean): number {
     const base = getYesterdayHoldingAmount(fundCode)
+    if (getHoldingsByFund(fundCode).some(h => h.entryNavDate && h.entryNavDate === h.lastConfirmedDate)) return base
     // syncYesterdayAmounts 尚未运行（新持仓 confirmedBaseAmount 全 0），用涨跌幅直接算
     if (_isEstimated === false && _gszzl && _gszzl !== 0) {
       const list = holdingsByFund.value.get(fundCode) ?? []
@@ -146,9 +131,39 @@ export const useHoldingStore = defineStore('holding', () => {
     return base
   }
 
-  /** 累计收益 = 持有金额 - 投入本金 */
-  function getFundAccumulatedProfit(fundCode: string, _dwjz?: number, _gszzl?: number, _isEstimated?: boolean): number {
-    return roundMoney(getFundHoldingAmount(fundCode, _dwjz, _gszzl, _isEstimated) - getPrincipal(fundCode))
+  function getCashFlows(code: string) {
+    const list = getHoldingsByFund(code)
+    const cash = list.reduce((sum, h) => sum + (h.cashDividends ?? 0), 0)
+    const fees = list.reduce((sum, h) => sum + (h.feesPaid ?? 0), 0)
+    return { cash, fees }
+  }
+
+  function getFundAccumulatedProfit(code: string, nav?: number, rate?: number, estimated?: boolean): number {
+    const { cash, fees } = getCashFlows(code)
+    return roundMoney(getFundHoldingAmount(code, nav, rate, estimated) + cash - fees - getPrincipal(code))
+  }
+
+  function editedPrincipal(code: string, amount: number, profit: number) {
+    const { cash, fees } = getCashFlows(code)
+    return roundMoney(amount + cash - fees - profit)
+  }
+
+  // 原样保存保留每笔成交。主动改写总额时合并为新基准，沿用累计现金和费用。
+  function replaceHolding(code: string, amount: number, profit: number, v?: FundValuation | null) {
+    const principal = editedPrincipal(code, amount, profit)
+    if (!Number.isFinite(principal) || principal <= 0 || amount <= 0) return false
+    const oldAmount = roundMoney(getFundHoldingAmount(code, v?.dwjz, v?.gszzl, v?.isEstimated))
+    const sameAmount = oldAmount === amount && getTotalShares(code) > 0
+    if (sameAmount && profit === getFundAccumulatedProfit(code, v?.dwjz, v?.gszzl, v?.isEstimated)) return true
+    const shares = sameAmount ? getTotalShares(code) : amount / (v?.dwjz && v.dwjz > 0 ? v.dwjz : 1)
+    const { cash, fees } = getCashFlows(code)
+    settleAllByFund(code)
+    const h = addHoldingDirect(code, shares, principal / shares, amount, amount - principal, v ?? undefined)
+    h.initialAmount = principal
+    h.cashDividends = cash
+    h.feesPaid = fees
+    immediatePersistHoldings()
+    return true
   }
 
   /** 当前展示的 gszzl（今日涨跌幅）属于哪一个交易日。
@@ -166,14 +181,14 @@ export const useHoldingStore = defineStore('holding', () => {
    *  该日涨跌与它无关。今日收益（分子）与今日收益率分母共用此函数，保证口径不分裂。 */
   function getTodayProfitBase(fundCode: string, gszzlDate?: string): number {
     const list = holdingsByFund.value.get(fundCode) ?? []
-    let confirmedBase = 0
-    let fallbackBase = 0
+    let base = new Decimal(0)
     for (const h of list) {
       if (gszzlDate && h.entryNavDate && h.entryNavDate >= gszzlDate) continue
-      confirmedBase += h.confirmedBaseAmount ?? 0
-      fallbackBase += h.yesterdayAmount ?? h.initialAmount ?? h.shares * h.costPrice
+      const current = h.yesterdayAmount ?? h.initialAmount ?? h.shares * h.costPrice
+      const useSnapshot = !gszzlDate || h.lastConfirmedDate === gszzlDate
+      base = base.plus(useSnapshot && h.confirmedBaseAmount ? h.confirmedBaseAmount : current)
     }
-    return confirmedBase > 0 ? confirmedBase : fallbackBase
+    return base.toNumber()
   }
 
   /** 今日收益 = 基数金额 × 涨跌幅/100。
@@ -189,7 +204,14 @@ export const useHoldingStore = defineStore('holding', () => {
   function calcFundTodayProfit(fundCode: string, _changeRate: number, _dwjz?: number, gszzl?: number, _isEstimated?: boolean, gszzlDate?: string): number {
     const base = getTodayProfitBase(fundCode, gszzlDate)
     if (base <= 0) return 0
-    return roundMoney(base * displayRateSafe(gszzl) / 100)
+    const rate = new Decimal(Number.isFinite(gszzl) ? gszzl! : 0).div(100)
+    let profit = rate.mul(base)
+    for (const h of getHoldingsByFund(fundCode)) {
+      if (h.eventProfit != null && h.lastConfirmedDate === gszzlDate) {
+        profit = profit.minus(rate.mul(h.confirmedBaseAmount ?? 0)).plus(h.eventProfit)
+      }
+    }
+    return profit.toDecimalPlaces(2).toNumber()
   }
 
   /** 计算累计收益 */
@@ -207,12 +229,14 @@ export const useHoldingStore = defineStore('holding', () => {
 
   /** 仪表盘统计 */
   function getDashboardStats(
-    valuationMap: Map<string, { gz: number; dwjz: number; gszzl: number; isEstimated?: boolean; jzrq?: string; delayDays?: 1 | 2 }>,
+    valuationMap: ReadonlyMap<string, FundValuation>,
   ): DashboardStats {
+    let missingRateCount = 0
     let totalHoldingAmount = 0, totalProfit = 0, totalCost = 0, todayProfitSum = 0, totalYesterdayAmount = 0
     const fundCodes = new Set(activeHoldings.value.map(h => h.fundCode))
     for (const code of fundCodes) {
       const v = valuationMap.get(code)
+      if (!v || v.rateMissing || !Number.isFinite(v.gszzl)) missingRateCount++
       // getPrincipal 复用：旧实现此循环内调了两次 getPrincipal（加 totalCost、算 totalProfit），
       // 各扫一遍持仓。提为局部变量调一次，口径不变。
       const principal = getPrincipal(code)
@@ -221,7 +245,7 @@ export const useHoldingStore = defineStore('holding', () => {
       const gszzlDate = resolveGszzlDate(v)
       const todayProfit = calcFundTodayProfit(code, 0, v?.dwjz, v?.gszzl, v?.isEstimated, gszzlDate)
       totalHoldingAmount += baseAmount
-      totalProfit += roundMoney(baseAmount - principal)
+      totalProfit += getFundAccumulatedProfit(code, v?.dwjz, v?.gszzl, v?.isEstimated)
       todayProfitSum += todayProfit
       // 今日收益率的分母必须与分子基数同口径：当日刚成交的份额不产生今日收益，
       // 也不该计入分母，否则新加仓当天会把收益率稀释（分子不含、分母含）。
@@ -231,6 +255,7 @@ export const useHoldingStore = defineStore('holding', () => {
     const todayReturnRate = totalYesterdayAmount > 0 ? (todayProfitSum / totalYesterdayAmount) * 100 : 0
     return {
       totalHoldingAmount: roundMoney(totalHoldingAmount),
+      missingRateCount,
       todayProfit: roundMoney(todayProfitSum),
       totalProfit: roundMoney(totalProfit),
       overallChangeRate: safeParseFloat(displayRate(overallChangeRate)),
@@ -296,12 +321,18 @@ export const useHoldingStore = defineStore('holding', () => {
     const idx = holdings.value.findIndex(h => h.id === holdingId)
     if (idx === -1) return false
     const holding = holdings.value[idx]
+    if (holding.settled || !Number.isFinite(reduceShares) || reduceShares <= 0) return false
     if (reduceShares >= holding.shares) return settleHolding(holdingId, note)
     const sharesBefore = holding.shares, costBefore = holding.costPrice
-    const ratio = (holding.shares - reduceShares) / holding.shares
-    holding.shares = safeParseFloat(holding.shares - reduceShares)
-    if (holding.initialAmount != null) holding.initialAmount = holding.initialAmount * ratio
-    if (holding.yesterdayAmount != null) holding.yesterdayAmount = holding.yesterdayAmount * ratio
+    const remaining = new Decimal(holding.shares).minus(reduceShares)
+    const scale = (value: number) => remaining.mul(value).div(sharesBefore).toNumber()
+    holding.shares = remaining.toNumber()
+    if (holding.cashDividends != null) holding.cashDividends = scale(holding.cashDividends)
+    if (holding.feesPaid != null) holding.feesPaid = scale(holding.feesPaid)
+    if (holding.eventProfit != null) holding.eventProfit = scale(holding.eventProfit)
+    if (holding.initialAmount != null) holding.initialAmount = scale(holding.initialAmount)
+    if (holding.yesterdayAmount != null) holding.yesterdayAmount = scale(holding.yesterdayAmount)
+    if (holding.confirmedBaseAmount != null) holding.confirmedBaseAmount = scale(holding.confirmedBaseAmount)
     logAction({ id: generateId(), fundCode: holding.fundCode, type: HoldingActionType.Reduce, sharesBefore, sharesAfter: holding.shares, costBefore, costAfter: holding.costPrice, timestamp: Date.now(), note })
     persistHoldings()
     return true
@@ -312,6 +343,8 @@ export const useHoldingStore = defineStore('holding', () => {
     const holding = holdings.value.find(h => h.id === holdingId)
     if (!holding) return false
     const sharesBefore = holding.shares, costBefore = holding.costPrice
+    holding.cashDividends = holding.feesPaid = 0
+    holding.eventProfit = undefined
     holding.shares = newShares
     holding.costPrice = newCostPrice
     const holdingAmt = _yesterdayAmount ?? (newShares * newCostPrice)
@@ -362,14 +395,14 @@ export const useHoldingStore = defineStore('holding', () => {
    *        T+2 当天提交 → 按**下一交易日**净值确认。
    *  ⚠️ 不用 getNextNTradingDay(delayDays)：那会整整多推一天（T+1 变成次日确认），
    *     导致钱比预期晚一个交易日入账。当日提交不区分 15:00 前后，一律按当日处理。 */
-  function resolveScheduledDate(delayDays: number): string {
-    return getTradingDayFromToday(Math.max(0, delayDays - 1))
+  function resolveScheduledDate(delayDays: number, code: string): string {
+    return getTradingDayFromToday(Math.max(0, delayDays - 1), undefined, code)
   }
 
   function createPendingAdd(fundCode: string, amount: number, referenceNav: number, delayDays: number = 1, note?: string): PendingAction {
     const action: PendingAction = {
       id: generateId(), fundCode, type: 'add', amount, referenceNav,
-      scheduledDate: resolveScheduledDate(delayDays), operateTime: Date.now(),
+      scheduledDate: resolveScheduledDate(delayDays, fundCode), operateTime: Date.now(),
       status: PendingActionStatus.Pending, note, createdAt: Date.now(),
     }
     pendingActions.value.push(action)
@@ -379,7 +412,7 @@ export const useHoldingStore = defineStore('holding', () => {
   function createPendingReduce(fundCode: string, reduceShares: number, referenceNav: number, delayDays: number = 1, note?: string): PendingAction {
     const action: PendingAction = {
       id: generateId(), fundCode, type: 'reduce', amount: reduceShares, referenceNav,
-      scheduledDate: resolveScheduledDate(delayDays), operateTime: Date.now(),
+      scheduledDate: resolveScheduledDate(delayDays, fundCode), operateTime: Date.now(),
       status: PendingActionStatus.Pending, note, createdAt: Date.now(),
     }
     pendingActions.value.push(action)
@@ -428,13 +461,15 @@ export const useHoldingStore = defineStore('holding', () => {
       try {
         const rows = await fetchFundNetValueRange(action.fundCode, action.scheduledDate, today)
         // rows 升序，首个 date >= scheduledDate 即为该计划应成交的净值
-        const row = rows.find(r => r.date >= action.scheduledDate && r.nav > 0)
+        const row = rows.find(r => r.date >= action.scheduledDate && r.nav > 0 && isFundDay(action.fundCode, dayjs(r.date)))
         confirmedNav = row?.nav ?? 0
         navDate = row?.date ?? ''
       } catch {
         confirmedNav = 0
       }
       // 净值取不到（停牌/网络失败）→ 等下次；超过最大等待窗口则置 Failed
+      // 取数期间可能已被取消或由另一轮刷新完成。
+      if (action.status !== PendingActionStatus.Pending || !pendingActions.value.includes(action)) continue
       if (confirmedNav <= 0) {
         if (markFailedIfExpired(action, '确认净值取数失败或基金长期停牌')) changed = true
         continue
@@ -446,6 +481,12 @@ export const useHoldingStore = defineStore('holding', () => {
       } else {
         // 跨笔扣减：同一基金多次加仓会产生多笔 Holding，旧实现只对 list[0] 减仓，
         // 且 reduceHolding 在 reduceShares >= 该笔份额时会整笔 settle，剩余待减份额被静默吞掉。
+        if (action.amount > getTotalShares(action.fundCode)) {
+          action.status = PendingActionStatus.Failed
+          action.failedReason = '可用份额不足'
+          changed = true
+          continue
+        }
         const reduced = reduceSharesAcrossHoldings(action.fundCode, action.amount, action.note)
         if (reduced > 0) changed = true
       }
@@ -476,7 +517,7 @@ export const useHoldingStore = defineStore('holding', () => {
   function markFailedIfExpired(action: PendingAction, reason: string): boolean {
     const today = getTodayStr()
     // 计划日当天（及之前）取不到净值属正常等待，不计尝试、不提示
-    if (today <= action.scheduledDate) return false
+    if (today <= action.scheduledDate || !isFundDay(action.fundCode)) return false
     // 同一天内重复刷新只累计一次尝试
     if (action.lastAttemptDate === today) return false
     action.lastAttemptDate = today
@@ -515,143 +556,60 @@ export const useHoldingStore = defineStore('holding', () => {
     let changed = false
     for (const h of activeHoldings.value) {
       const v = valuationMap.get(h.fundCode)
-      if (!v || v.dwjz <= 0) continue
-      // 旧数据迁移：无 lastConfirmedDate（升版本号清空带时分秒污染值，或录入时未传 jzrq）
-      // 保留现有 yesterdayAmount 作基准（不基于 principal 重算，避免丢历史累计收益）。
-      // 补最后确认日为「最新确认日的前一交易日」，并落到下方单日推进逻辑——确认态下本轮
-      // 即把最新一天涨跌推进进 yesterdayAmount（设成 v.jzrq 后 continue 会导致永久漏推）。
+      if (!v || !Number.isFinite(v.dwjz) || v.dwjz <= 0 || !v.jzrq || (v.rateMissing && !fundRules[h.fundCode]?.events?.[v.jzrq]) || v.jzrq > getTodayStr()) continue
+      if (v.isEstimated !== false || !isFundDay(h.fundCode, dayjs(v.jzrq))) continue
+      // 旧快照缺少日期时，以当前确认日为基准保留原金额，避免重复计入未知区间。
       if (!h.lastConfirmedDate) {
         const principal = h.initialAmount ?? roundMoney(h.shares * h.costPrice)
         const existingAmount = (h.yesterdayAmount != null && h.yesterdayAmount > 0) ? h.yesterdayAmount : null
         const base = existingAmount ?? principal
         h.confirmedBaseAmount = base
         if (existingAmount == null) h.yesterdayAmount = base
-        h.lastConfirmedDate = v.jzrq ? getPreviousNTradingDay(1, dayjs(v.jzrq)) : ''
+        h.lastConfirmedDate = v.jzrq
         changed = true
-        // 不 continue：继续走下方单日推进，本轮即推进最新一天
+        continue
       }
-      // 正常更新：仅确认态 + 有新净值日期
-      if (v.isEstimated !== false) continue
-      if (!v.jzrq || v.jzrq <= h.lastConfirmedDate) continue
-      // 漏日检测：跨多交易日交由 replayGappedHoldings
-      const prevTdOfJzrq = getPreviousNTradingDay(1, dayjs(v.jzrq))
-      if (h.lastConfirmedDate !== prevTdOfJzrq) continue
-      // 单日推进
-      const oldAmount = h.yesterdayAmount ?? h.initialAmount ?? h.shares * h.costPrice
-      h.confirmedBaseAmount = oldAmount
-      h.yesterdayAmount = roundMoney(oldAmount * (1 + displayRateSafe(v.gszzl) / 100))
-      h.lastConfirmedDate = v.jzrq
+      if (v.jzrq <= h.lastConfirmedDate) continue
+      const next = settleRows(h, [{ date: v.jzrq, nav: v.dwjz, growth: v.gszzl }], v.jzrq)
+      if (!next) continue
+      Object.assign(h, next)
       changed = true
     }
     if (changed) immediatePersistHoldings()
   }
 
-  /** 漏日回放：跨多个交易日时，从历史净值逐日回放到最新确认日 */
-  async function replayGappedHoldings(valuationMap: Map<string, FundValuation>): Promise<void> {
-    const targets: { h: Holding; v: FundValuation; baseDate: string }[] = []
-    for (const h of activeHoldings.value) {
-      const v = valuationMap.get(h.fundCode)
-      if (!v || v.dwjz <= 0) continue
-      if (v.isEstimated !== false) continue
-      if (!h.lastConfirmedDate) continue
-      if (!v.jzrq || v.jzrq <= h.lastConfirmedDate) continue
-      const prevTdOfJzrq = getPreviousNTradingDay(1, dayjs(v.jzrq))
-      if (h.lastConfirmedDate === prevTdOfJzrq) continue
-      targets.push({ h, v, baseDate: h.lastConfirmedDate })
-    }
-    if (targets.length === 0) return
-    const { fetchFundNetValueRange } = await import('@/modules/fund/valuation/net-value-range')
+  /** 刷新与启动共用一条回放路径，保留用户录入金额和已确认的历史快照。 */
+  async function replayGappedHoldings(valuationMap?: Map<string, FundValuation>): Promise<void> {
     let changed = false
-    for (const { h, v, baseDate } of targets) {
+    await Promise.all(activeHoldings.value.map(async h => {
+      const start = h.lastConfirmedDate
+      const amount = h.yesterdayAmount
+      if (!start || amount == null) return
+      const v = valuationMap?.get(h.fundCode)
+      if (valuationMap && (!v || v.isEstimated !== false || !v.jzrq || (v.rateMissing && !fundRules[h.fundCode]?.events?.[v.jzrq]) || v.jzrq <= start)) return
       try {
-        const rows = await fetchFundNetValueRange(h.fundCode, baseDate, v.jzrq!)
-        if (rows.length < 2) continue
-        const startIdx = rows[0].date <= baseDate ? 1 : 0
-        const oldAmount = h.yesterdayAmount ?? h.initialAmount ?? h.shares * h.costPrice
-        let base = oldAmount
-        for (let i = startIdx; i < rows.length - 1; i++) {
-          const rate = resolveGrowth(rows[i], rows[i - 1])
-          base = roundMoney(base * (1 + rate / 100))
+        const history = await fetchPingzhongTrend(h.fundCode)
+        if (!history?.length) return
+        const end = v?.jzrq ?? history[history.length - 1].date
+        if (end <= start || end > getTodayStr()) return
+        const rows = history.filter(row => row.date >= start && row.date <= end)
+        if (rows[0]?.date !== start) return
+        const sequence = rows.slice(1)
+        if (v && v.jzrq === end && sequence[sequence.length - 1]?.date === end && fundRules[h.fundCode]?.events?.[end]) {
+          sequence[sequence.length - 1] = { date: end, nav: v.dwjz, growth: v.rateMissing ? null : v.gszzl }
         }
-        h.confirmedBaseAmount = base
-        const lastIdx = rows.length - 1
-        const lastRate = resolveGrowth(rows[lastIdx], rows[lastIdx - 1])
-        h.yesterdayAmount = roundMoney(base * (1 + lastRate / 100))
-        h.lastConfirmedDate = v.jzrq
+        const result = settleRows(h, sequence, end)
+        // 网络等待期间可能发生了减仓、清仓、同步或另一轮结算。
+        if (!result || h.settled || h.lastConfirmedDate !== start || h.yesterdayAmount !== amount) return
+        Object.assign(h, result)
         changed = true
-      } catch {
-        const oldAmount = h.yesterdayAmount ?? h.initialAmount ?? h.shares * h.costPrice
-        h.confirmedBaseAmount = oldAmount
-        h.yesterdayAmount = roundMoney(oldAmount * (1 + displayRateSafe(v.gszzl) / 100))
-        h.lastConfirmedDate = v.jzrq
-        changed = true
-      }
-    }
-    if (changed) immediatePersistHoldings()
-  }
-
-  // ===== 全量重算自愈（A+B3 兜底） =====
-  /** 用历史净值全量重算各持仓累计金额，补齐所有错过的交易日收益。
-   *  启动/跨日重建/从后台恢复可见性时调用一次——增量推进（syncYesterdayAmounts/replayGappedHoldings）
-   *  只在前台跑，错过的交易日无法补齐，本方法用 pingzhongdata 净值序列从 holdingDate 起全量累乘，
-   *  一次性把 yesterdayAmount/lastConfirmedDate/confirmedBaseAmount 校准到「最新已确认净值」口径。
-   *
-   *  口径与 replayGappedHoldings 一致（amount × (1 + rate/100)），不改变展示规则：
-   *    - 今日收益仍由 calcFundTodayProfit 独立计算（基于 confirmedBaseAmount 快照）；
-   *    - 本方法只校准 yesterdayAmount 等「已确认累计」字段，不碰今日估算口径。
-   *  容错：单只取数失败/序列不足 → 跳过该基金（保留原值，交增量推进兜底），不影响其它基金。 */
-  async function recalibrateHoldingsFromNav(): Promise<void> {
-    const active = activeHoldings.value
-    if (active.length === 0) return
-    // 按基金分组，每只基金只拉一次净值序列
-    const byFund = new Map<string, typeof active>()
-    for (const h of active) {
-      const arr = byFund.get(h.fundCode) ?? []
-      arr.push(h)
-      byFund.set(h.fundCode, arr)
-    }
-    const { computeAccumulatedAmountFromRatesWithDate } = await import(
-      '@/modules/fund/valuation/accumulated-amount'
-    )
-    let changed = false
-    // 按基金分组后逐笔重算：同一基金多笔会各自拉一次 pingzhongdata.js。
-    // 该 js 带 rt 时间戳，同一轮并发请求命中浏览器/CDN 缓存，重复拉取开销可接受；
-    // 重算仅在启动/跨日/恢复可见性时触发，非高频路径，正确性优先于省流。
-    await Promise.all(Array.from(byFund.entries()).map(async ([, list]) => {
-      try {
-        const results = await Promise.all(list.map(async (h) => {
-          const principal = h.initialAmount ?? roundMoney(h.shares * h.costPrice)
-          if (principal <= 0) return null
-          return computeAccumulatedAmountFromRatesWithDate(h.fundCode, h.holdingDate, principal)
-        }))
-        list.forEach((h, i) => {
-          const r = results[i]
-          if (!r || !Number.isFinite(r.amount) || r.amount <= 0) return
-          // 取数失败回退 amount=initialAmount：若等于本金且原 yesterdayAmount 已有累计值，不覆盖（避免把已有累计抹掉）
-          const principal = h.initialAmount ?? roundMoney(h.shares * h.costPrice)
-          if (r.amount === principal && h.yesterdayAmount != null && h.yesterdayAmount > 0 && h.yesterdayAmount !== principal) {
-            return
-          }
-          if (r.lastConfirmedDate && r.lastConfirmedDate > (h.lastConfirmedDate ?? '')) {
-            h.lastConfirmedDate = r.lastConfirmedDate
-            changed = true
-          }
-          if (Math.abs((h.yesterdayAmount ?? 0) - r.amount) > 0.005) {
-            h.confirmedBaseAmount = h.yesterdayAmount ?? r.amount
-            h.yesterdayAmount = r.amount
-            changed = true
-          }
-        })
-      } catch { /* 单只失败不影响其它，静默 */ }
+      } catch { /* 保留确认日期，下轮重试 */ }
     }))
     if (changed) immediatePersistHoldings()
   }
 
-  /** 从 lsjz 行取涨跌幅：优先 growth，缺失用前一行净值自算 */
-  function resolveGrowth(row: { growth: number | null; nav: number }, prevRow: { nav: number } | undefined): number {
-    if (Number.isFinite(row.growth)) return displayRateSafe(row.growth)
-    if (prevRow && prevRow.nav > 0) return displayRateSafe((row.nav - prevRow.nav) / prevRow.nav * 100)
-    return 0
+  async function recalibrateHoldingsFromNav(): Promise<void> {
+    await replayGappedHoldings()
   }
 
   // ===== 操作日志 =====
@@ -695,7 +653,8 @@ export const useHoldingStore = defineStore('holding', () => {
     for (const h of list) {
       if (!h.settled) {
         if (needsMigration) {
-          h.lastConfirmedDate = undefined
+          const date = h.lastConfirmedDate?.slice(0, 10)
+          h.lastConfirmedDate = date && dayjs(date).format('YYYY-MM-DD') === date ? date : undefined
           h.confirmedBaseAmount = undefined
         }
         if (h.yesterdayAmount == null || h.yesterdayAmount <= 0) {
@@ -707,6 +666,7 @@ export const useHoldingStore = defineStore('holding', () => {
       }
     }
     holdings.value = list
+    if (needsMigration) immediatePersistHoldings()
     saveString(STORAGE_KEYS.HOLDINGS_VERSION, String(HOLDINGS_DATA_VERSION))
   }
   function restoreActions(): void {
@@ -745,6 +705,7 @@ export const useHoldingStore = defineStore('holding', () => {
     getYesterdayHoldingAmount, getFundHoldingAmount, getFundAccumulatedProfit,
     calcFundTodayProfit, calcFundTotalProfit, getProfitStatus, getDashboardStats, resolveGszzlDate,
     addHoldingByAmount, addHoldingDirect, reduceHolding, editHolding, settleHolding,
+    editedPrincipal, replaceHolding,
     settleAllByFund, removeHoldingsByFund, clearAllHoldings,
     createPendingAdd, createPendingReduce, cancelPendingAction, executePendingActions,
     syncYesterdayAmounts, replayGappedHoldings, recalibrateHoldingsFromNav,

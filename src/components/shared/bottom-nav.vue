@@ -72,6 +72,7 @@ function isActive(path: string): boolean {
 }
 
 .nav-item {
+  min-height: 44px;
   display: flex;
   flex-direction: column;
   align-items: center;

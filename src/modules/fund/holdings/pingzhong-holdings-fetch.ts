@@ -19,9 +19,8 @@
  */
 
 import type { FundAllHoldings, HoldingDetailItem } from '@/modules/fund/fund-types'
-import { API_URLS, LSJZ_CONFIG } from '@/config/constants'
+import { loadFundSnapshot } from '../services/fund-snapshot'
 import { isValidFundCode } from '@/shared/utils/validation'
-import { runScriptTask } from '@/shared/net/script-data-locks'
 
 /**
  * 预加载的 pingzhongdata 持仓数据片段（来自 getFundFullData 透出，避免二次 script 注入）。
@@ -47,7 +46,7 @@ export async function fetchTop10FromPingzhong(
 ): Promise<FundAllHoldings | null> {
   if (!isValidFundCode(fundCode)) return null
 
-  const stockCodesNew = preloaded?.stockCodesNew ?? await loadPingzhongGlobal<unknown>(fundCode, 'stockCodesNew')
+  const stockCodesNew = preloaded?.stockCodesNew ?? (await loadFundSnapshot(fundCode))?.windowData.stockCodesNew
   // stockCodesNew 是数组（如 ['105.ASML','1.688361',...]）或逗号分隔字符串，统一归一化为字符串数组
   let entries: string[]
   if (Array.isArray(stockCodesNew)) {
@@ -114,7 +113,7 @@ export async function loadPingzhongHoldings(
   preloaded?: PingzhongPreloaded,
 ): Promise<HoldingDetailItem[] | null> {
   if (!isValidFundCode(fundCode)) return null
-  const stockCodesNew = preloaded?.stockCodesNew ?? await loadPingzhongGlobal<unknown>(fundCode, 'stockCodesNew')
+  const stockCodesNew = preloaded?.stockCodesNew ?? (await loadFundSnapshot(fundCode))?.windowData.stockCodesNew
   let entries: string[]
   if (Array.isArray(stockCodesNew)) {
     entries = stockCodesNew.map(s => String(s).trim()).filter(Boolean)
@@ -236,59 +235,4 @@ export function enrichNamesFromFundSharesPositions(
       (/^\d+$/.test(c) && c.length !== 6 ? byNumTrimmed.get(String(parseInt(c, 10))) : undefined)
     if (matched) h.stockName = matched
   }
-}
-
-/**
- * 加载 pingzhongdata，读取单个全局变量（如 stockCodesNew）。
- * script 注入 onload 后从 window 取值，清理全局变量避免污染。
- * 复用 pingzhongdata-fetch.ts 的加载模式。
- * 通过 runScriptTask('pz:'+code) 串行：与 pingzhongdata 另两处加载器共享同一锁，
- * 保证 window 全局变量任一时刻只属于一个基金（详情页左右滑动双 pane 并发时防串扰）。
- */
-function loadPingzhongGlobal<T>(fundCode: string, globalKey: string): Promise<T | null> {
-  return runScriptTask(`pz:${fundCode}`, () => loadPingzhongGlobalRaw<T>(fundCode, globalKey))
-}
-
-function loadPingzhongGlobalRaw<T>(fundCode: string, globalKey: string): Promise<T | null> {
-  return new Promise((resolve) => {
-    const w = window as any
-    const url = `${API_URLS.FUND_DETAIL}${fundCode}.js?rt=${Date.now()}`
-    const script = document.createElement('script')
-    let done = false
-
-    const timer = setTimeout(() => {
-      if (done) return
-      done = true
-      cleanup()
-      resolve(null)
-    }, LSJZ_CONFIG.TIMEOUT)
-
-    function cleanup(): void {
-      clearTimeout(timer)
-      script.onload = null
-      script.onerror = null
-      if (script.parentNode) script.parentNode.removeChild(script)
-    }
-
-    script.onload = () => {
-      if (done) return
-      done = true
-      const val = w[globalKey]
-      cleanup()
-      // 清理本次加载的全局变量，避免污染下一次
-      const keysToClean = ['stockCodesNew', 'stockCodes', 'zqCodesNew', 'zqCodes', 'fS_name', 'fS_code', 'Data_netWorthTrend', 'Data_fundSharesPositions']
-      for (const k of keysToClean) {
-        try { delete w[k] } catch { w[k] = undefined }
-      }
-      resolve(val ?? null)
-    }
-    script.onerror = () => {
-      if (done) return
-      done = true
-      cleanup()
-      resolve(null)
-    }
-    script.src = url
-    document.head.appendChild(script)
-  })
 }

@@ -98,14 +98,9 @@ export async function startFundModule(): Promise<void> {
   try {
     await store.refreshAllValuations()
     const holdingStore = useHoldingStore()
-    // 全量重算自愈：增量推进只在前台跑，错过的交易日无法补齐。
-    // 此处用历史净值从 holdingDate 起全量累乘，一次性把 yesterdayAmount/lastConfirmedDate
-    // 校准到最新已确认净值——用户上次关 app 期间错过的收益此处补齐。
+    // 从各持仓最后确认快照向前补齐，保留手动录入金额。
     void holdingStore.recalibrateHoldingsFromNav().catch(() => { /* 静默，不影响首屏 */ })
-    // 启动即生成分时点：估值就绪后批量生成，确保首屏缩略图有数据（恢复不到/为空时兜底）
-    for (const [code, valuation] of store.valuationMap) {
-      store.updateIntradayPoints(code, valuation)
-    }
+    // refreshAllValuations 已批量生成并保存分时点，避免逐只重复序列化整个列表。
     // 异步拉取 T+1 完整日走势（新浪，卡片缩略图）：估值就绪后判断 T+2 跳过。
     // 不阻塞后续（持仓预取/loop），后台到位后覆盖 fundgz 单点为完整走势。
     void store.fetchIntradayHistory().catch(() => { /* 静默 */ })

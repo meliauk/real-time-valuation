@@ -2,7 +2,7 @@
   <div class="charity-page">
     <!-- 固定头部：返回按钮 + 标题 -->
     <header class="charity-header glass-card">
-      <button class="back-btn" @click="router.back()">
+      <button class="back-btn" @click="goBack">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="15 18 9 12 15 6"/>
         </svg>
@@ -49,6 +49,11 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
+function goBack() {
+  if (window.history.state?.back) router.back()
+  else void router.replace('/mine')
+}
+
 const qrSrc = `${import.meta.env.BASE_URL}charity-qr.webp`
 const qrExists = ref(true)
 function onQrError() {
@@ -234,4 +239,19 @@ function onQrError() {
     max-width: 260px;
   }
 }
+
+.charity-body { align-items: flex-start; }
+.charity-body .charity-container { margin-block: auto; padding-block: 18px; }
+@media (min-width: 1024px) {
+  .charity-body .charity-container {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    max-width: 760px;
+    padding: 40px;
+    border-radius: 20px;
+    background: var(--paper);
+    border: 1px solid var(--panel-line);
+  }
+}
+
 </style>

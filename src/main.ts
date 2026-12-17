@@ -1,7 +1,7 @@
 /**
  * 应用入口
  *
- * 职责：创建 Vue 应用、挂载 Pinia/路由/Element Plus、恢复持久化缓存、启动各板块。
+ * 职责：创建 Vue 应用、挂载 Pinia/路由、恢复持久化缓存、启动各板块。
  *
  * 多 Worker 架构下，本入口只负责"装配"，数据请求由各板块 Worker 发起，
  * 主线程只做调度与状态写入（详见 plan/v2.0.md）。
@@ -9,14 +9,14 @@
 
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import ElementPlus from 'element-plus'
-import 'element-plus/dist/index.css'
+import 'element-plus/es/components/message/style/css'
 import 'element-plus/theme-chalk/dark/css-vars.css'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 
 import App from './App.vue'
 import router from './router'
 import './assets/styles/main.css'
+import './assets/styles/portfolio.css'
+import { useFundStore } from './modules/fund/fund-store'
 import { startFundModule } from './modules/fund/fund-bootstrap'
 import { schedulePreloadFundDetail } from './modules/fund/prefetch-fund-detail'
 import { setupRouteLoading } from './composables/use-route-loading'
@@ -26,14 +26,8 @@ import { useHoldingStore } from './modules/holding/holding-store'
 
 const app = createApp(App)
 
-// 注册 Element Plus 图标（全局组件）
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
-  app.component(key, component)
-}
-
 app.use(createPinia())
 app.use(router)
-app.use(ElementPlus)
 
 // 路由加载态：懒加载 chunk 下载期间给顶层进度条反馈（否则点击像"没反应"）
 setupRouteLoading(router)
@@ -46,9 +40,10 @@ useSettingsStore().initTheme()
 // 启动基金板块（恢复缓存 + 估值刷新 + 3 service loop）
 void startFundModule()
 
-// 预热基金详情页资源：详情路由 chunk 之前只在"第一次点基金行"时才下载（内含 518KB 的 echarts），
-// 慢网下表现为「第一次打开详情没反应，过一会儿再点才打开」。挂载后空闲预热，点击即秒开。
-schedulePreloadFundDetail()
+// 只在列表页空闲时预热详情视图，图表等用户交互再加载。
+void router.isReady().then(() => {
+  if (useFundStore().fundCodes.length) schedulePreloadFundDetail()
+})
 
 // 版本检查器：GitHub Pages 缓存 index.html 导致老用户读旧版，此处轮询 version.json，
 // 与当前运行版本不一致即强制刷新，让用户自动用上最新部署。详见 version-checker.ts。

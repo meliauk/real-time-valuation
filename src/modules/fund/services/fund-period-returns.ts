@@ -7,7 +7,7 @@
  */
 
 import dayjs from 'dayjs'
-import { API_URLS, LSJZ_CONFIG } from '@/config/constants'
+import { loadFundSnapshot } from './fund-snapshot'
 import { safeParseFloat } from '@/shared/utils/safe-math'
 import { isValidFundCode } from '@/shared/utils/validation'
 
@@ -69,60 +69,6 @@ function calcConsecutiveDays(history: { date: string; value: number }[]): Consec
   return { direction: latest, count }
 }
 
-/** 单个基金 JSONP 加载（无 runScriptTask 锁，由调用方保证串行） */
-function loadPingzhongPeriod(fundCode: string): Promise<{
-  netWorthData: { x: number; y: number | string }[] | null
-  windowData: Record<string, any> | null
-} | null> {
-  return new Promise((resolve) => {
-    const w = window as any
-    const url = `${API_URLS.FUND_DETAIL}${fundCode}.js?rt=${Date.now()}`
-    const script = document.createElement('script')
-    let done = false
-
-    const timer = setTimeout(() => {
-      if (done) return
-      done = true
-      cleanup()
-      resolve(null)
-    }, LSJZ_CONFIG.TIMEOUT)
-
-    const keysToClean = [
-      'Data_netWorthTrend', 'fS_name', 'fS_type',
-      'syl_1y', 'syl_3y', 'syl_6y', 'syl_1n',
-    ]
-    function clearGlobals(): void {
-      for (const k of keysToClean) {
-        try { delete w[k] } catch { w[k] = undefined }
-      }
-    }
-    function cleanup(): void {
-      clearTimeout(timer)
-      clearGlobals()
-      if (script.parentNode) script.parentNode.removeChild(script)
-    }
-
-    script.onload = () => {
-      if (done) return
-      done = true
-      const windowData: Record<string, any> = {
-        syl_1y: w.syl_1y, syl_3y: w.syl_3y, syl_6y: w.syl_6y, syl_1n: w.syl_1n,
-      }
-      const netWorthData = w.Data_netWorthTrend ?? null
-      cleanup()
-      resolve({ netWorthData, windowData })
-    }
-    script.onerror = () => {
-      if (done) return
-      done = true
-      cleanup()
-      resolve(null)
-    }
-    script.src = url
-    document.head.appendChild(script)
-  })
-}
-
 /** 取单个基金的周期收益列表（5项）+ 连续涨跌 */
 export async function fetchFundPeriodReturns(fundCode: string): Promise<{
   items: PeriodReturnItem[]
@@ -131,7 +77,7 @@ export async function fetchFundPeriodReturns(fundCode: string): Promise<{
   const empty = { items: [] as PeriodReturnItem[], consecutive: null as ConsecutiveInfo | null }
   if (!isValidFundCode(fundCode)) return empty
 
-  const result = await loadPingzhongPeriod(fundCode)
+  const result = await loadFundSnapshot(fundCode)
   if (!result) return empty
 
   // 解析历史净值

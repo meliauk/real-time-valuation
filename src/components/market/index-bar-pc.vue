@@ -39,24 +39,23 @@
     <div class="ibp-bottom">
       <button class="ibp-action" :disabled="syncing" @click="syncToCloud" title="将基金数据同步到云端">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 17l6-6 4 4 6-6" />
-          <path d="M14 7h6v6" />
+          <path d="M7 18a5 5 0 0 1 -1-10 7 7 0 0 1 13 2 4 4 0 0 1 -1 8" />
+          <path d="M12 21V11m-4 4 4-4 4 4" />
         </svg>
-        <span>{{ syncing ? '同步中...' : '一键同步到Supabase' }}</span>
+        <span>{{ syncing ? '同步中...' : '同步到云端' }}</span>
       </button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onActivated, onDeactivated } from 'vue'
+import { computed, onActivated, onDeactivated } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { useIndexStore } from '@/modules/index/index-store'
 import { useFundStore } from '@/modules/fund/fund-store'
 import { useAuthStore } from '@/modules/auth/auth-store'
-import { collectFundData } from '@/modules/sync/collect-fund-data'
-import { syncUserConfig } from '@/modules/sync/supabase-client'
+import { useAutoSync } from '@/composables/use-auto-sync'
 import type { IndexQuote } from '@/modules/index/index-types'
 
 const router = useRouter()
@@ -71,7 +70,7 @@ const REFRESH_INTERVAL = 60000
 const quotes = computed(() => indexStore.selectedQuotes)
 
 /** 一键同步进行中标记 */
-const syncing = ref(false)
+const { syncing, manualSync } = useAutoSync()
 
 let refreshTimer: number | null = null
 
@@ -102,7 +101,7 @@ function marketTag(q: IndexQuote): string {
   return ''
 }
 
-/** 一键同步：收集浏览器缓存基金数据 → 写入云端 user_configs.data */
+/** 一键同步：收集浏览器缓存基金数据 → 按版本写入云端 */
 async function syncToCloud(): Promise<void> {
   if (syncing.value) return
   const userName = authStore.currentUserName
@@ -111,18 +110,8 @@ async function syncToCloud(): Promise<void> {
     router.push('/login')
     return
   }
-  syncing.value = true
-  try {
-    const data = collectFundData()
-    const res = await syncUserConfig(userName, data)
-    if (res.ok) {
-      ElMessage.success(res.created ? '同步成功（已新建云端用户）' : '同步成功')
-    } else {
-      ElMessage.error(res.error || '同步失败')
-    }
-  } finally {
-    syncing.value = false
-  }
+  await manualSync()
+
 }
 
 // 用 onActivated/onDeactivated 而非 onMounted/onUnmounted：与 index-bar 一致，

@@ -1,5 +1,6 @@
 <template>
-  <div class="hub-page">
+  <div class="hub-page" :class="{ 'desk-page': isDesktop }">
+    <DeskHeader v-if="isDesktop" />
     <!-- 板块切换器：独立一行，支持以后扩展更多板块 -->
     <nav class="tab-switcher" ref="switcherRef">
       <!-- 滑动高亮指示器：根据激活 tab 的位置/宽度平滑滑动 -->
@@ -25,23 +26,39 @@
           <rect x="3" y="14" width="7" height="7" rx="1" />
           <rect x="14" y="14" width="7" height="7" rx="1" />
         </svg>
-        <span>板块</span>
+        <span>基金与行业</span>
       </button>
     </nav>
 
-    <!-- 板块内容：各板块常驻挂载(定时器不受切换影响)，opacity 过渡切换 -->
+    <!-- 各面板保留状态，基金与行业仅在可见时轮询。 -->
     <div class="hub-body">
-      <StockFull class="panel" :class="{ active: activeTab === 'stocks' }" />
-      <NewsFull class="panel" :class="{ active: activeTab === 'news' }" />
-      <SectorFull class="panel" :class="{ active: activeTab === 'sector' }" />
+      <section class="column">
+        <h2 v-if="isDesktop">自选股票</h2>
+        <StockFull class="panel" :class="{ active: activeTab === 'stocks' }" />
+      </section>
+      <section class="column">
+        <h2 v-if="isDesktop">市场资讯</h2>
+        <NewsFull class="panel" :class="{ active: activeTab === 'news' }" />
+      </section>
+      <section class="column">
+        <h2 v-if="isDesktop">基金与行业</h2>
+        <SectorFull :active="isDesktop || activeTab === 'sector'" class="panel" :class="{ active: activeTab === 'sector' }" />
+      </section>
     </div>
 
     <!-- 底部指数折叠条：与基金页一致，收起态轮播 / 展开态卡片网格 -->
-    <IndexBar />
+    <KeepAlive :max="1">
+      <component :is="isDesktop ? IndexBarPC : IndexBar" />
+    </KeepAlive>
   </div>
 </template>
 
 <script setup lang="ts">
+import DeskHeader from '@/components/shared/desk-header.vue'
+import { useBreakpoint } from '@/composables/use-breakpoint'
+import IndexBarPC from '@/components/market/index-bar-pc.vue'
+const { isDesktop } = useBreakpoint()
+
 defineOptions({ name: 'StockNewsHub' })
 
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
@@ -93,7 +110,7 @@ function switchTab(tab: TabKey): void {
   nextTick(updateIndicator)
 }
 
-function onResize(): void { updateIndicator() }
+function onResize(): void { nextTick(updateIndicator) }
 
 onMounted(() => {
   nextTick(updateIndicator)

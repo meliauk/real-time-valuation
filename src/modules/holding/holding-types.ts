@@ -103,4 +103,18 @@ export interface DashboardStats {
   totalCost: number
   /** 今日收益率（今日收益 / 昨日持有金额，百分比） */
   todayReturnRate: number
+  missingRateCount: number
+}
+
+export interface FundEvent {
+  dividend?: number
+  reinvestNav?: number
+  feePerShare?: number
+  split?: number
+}
+
+export interface FundRules {
+  open?: string[]
+  closed?: string[]
+  events?: Record<string, FundEvent>
 }

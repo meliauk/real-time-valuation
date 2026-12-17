@@ -15,19 +15,19 @@
  * （参考 fund-full-data-fetch.ts 的 loadPingzhongdataAll 模式）。
  */
 
-import dayjs from 'dayjs'
-import { API_URLS, LSJZ_CONFIG } from '@/config/constants'
+import { getBeijingTodayStr } from '@/shared/utils/date-format'
+import { loadFundSnapshot } from '../services/fund-snapshot'
 import type { LsjzRow } from './lsjz-parser'
 import { safeParseFloat } from '@/shared/utils/safe-math'
 import { isValidFundCode } from '@/shared/utils/validation'
-import { runScriptTask } from '@/shared/net/script-data-locks'
 
 /** 净值取数结果（lsjz-fetch 历史遗留命名，lsjz 接口失效后改由 pingzhongdata 提供） */
 export interface LsjzRealData {
+  rateSource?: string
   /** 最新已确认净值（dwjz） */
   dwjz: number
   /** 最新条真实涨跌（gszzl，百分比） */
-  gszzl: number
+  gszzl: number | null
   /** 净值估算值（同 dwjz） */
   gz: number
   /** 最新条净值日期（jzrq） */
@@ -59,15 +59,7 @@ export async function fetchPingzhongNavData(fundCode: string): Promise<LsjzRealD
 
   const latest = rows[rows.length - 1]
   const dwjz = latest.nav
-  let gszzl = latest.growth ?? 0
-
-  // 涨跌缺失：用前一条净值自算（2位）
-  if (gszzl === 0 && rows.length >= 2) {
-    const prevNav = rows[rows.length - 2].nav
-    if (prevNav > 0) {
-      gszzl = Math.round(((dwjz - prevNav) / prevNav * 100) * 100) / 100
-    }
-  }
+  const gszzl = latest.growth
 
   // recentNavs：最近4条升序，供 fillPrevConfirmedNav 按 delayDays 取滞后N交易日净值
   return {
@@ -76,14 +68,12 @@ export async function fetchPingzhongNavData(fundCode: string): Promise<LsjzRealD
     gz: dwjz,
     jzrq: latest.date,
     recentNavs: rows.slice(-4),
+    rateSource: '天天基金',
   }
 }
 
-/** 净值序列内存缓存（code → {at, rows}）——同一刷新周期内估值合并与计划结算/漏日回放共用，
- *  避免对同一基金重复下载 pingzhongdata 大体积 js。TTL 60s：
- *  晚到的当日净值公布最多延迟一个刷新周期生效，可接受。 */
-const trendCache = new Map<string, { at: number; rows: LsjzRow[] }>()
-const TREND_CACHE_TTL_MS = 60_000
+// 原始快照由 loadFundSnapshot 缓存，解析结果随原始数组释放。
+const trendCache = new WeakMap<PingzhongTrendPoint[], LsjzRow[]>()
 
 /**
  * 取基金完整净值序列（升序，成立至今）。带 60s 内存缓存；失败返回 null。
@@ -94,72 +84,24 @@ const TREND_CACHE_TTL_MS = 60_000
 export async function fetchPingzhongTrend(fundCode: string): Promise<LsjzRow[] | null> {
   if (!isValidFundCode(fundCode)) return null
 
-  const hit = trendCache.get(fundCode)
-  if (hit && Date.now() - hit.at < TREND_CACHE_TTL_MS) return hit.rows
-
-  const trend = await loadPingzhongTrend(fundCode)
-  if (!trend || trend.length === 0) return null
+  const trend = (await loadFundSnapshot(fundCode))?.netWorthData
+  if (!trend?.length) return null
+  const hit = trendCache.get(trend)
+  if (hit) return hit
 
   // 过滤有效项并升序（pingzhongdata 本身升序，保险起见再排一次）
+  const today = getBeijingTodayStr()
   const rows = trend
-    .filter((d) => d && typeof d.x === 'number' && Number.isFinite(Number(d.y)) && Number(d.y) > 0)
+    .filter((d) => d && Number.isSafeInteger(d.x) && d.x > 0 && d.x < 8640000000000000 - 28800000 && Number.isFinite(Number(d.y)) && Number(d.y) > 0)
     .sort((a, b) => a.x - b.x)
     .map((d) => ({
-      date: dayjs(d.x).format('YYYY-MM-DD'),
+      date: new Date(d.x + 8 * 3600_000).toISOString().slice(0, 10),
       nav: safeParseFloat(d.y),
       growth: Number.isFinite(d.equityReturn as number) ? safeParseFloat(d.equityReturn) : null,
     }))
-  if (rows.length === 0) return null
+  if (!rows.length || rows[rows.length - 1].date > today) return null
+  if (rows.some((row, i) => i > 0 && row.date === rows[i - 1].date)) return null
 
-  trendCache.set(fundCode, { at: Date.now(), rows })
+  trendCache.set(trend, rows)
   return rows
-}
-
-/** 加载 pingzhongdata，返回 Data_netWorthTrend 净值序列。失败返回 null。
- *  通过 runScriptTask('pz:'+code) 串行：与 pingzhongdata 另两处加载器共享同一锁，
- *  保证 window 全局变量任一时刻只属于一个基金（详情页左右滑动双 pane 并发时防串扰）。 */
-function loadPingzhongTrend(fundCode: string): Promise<PingzhongTrendPoint[] | null> {
-  return runScriptTask(`pz:${fundCode}`, () => loadPingzhongTrendRaw(fundCode))
-}
-
-function loadPingzhongTrendRaw(fundCode: string): Promise<PingzhongTrendPoint[] | null> {
-  return new Promise((resolve) => {
-    const w = window as any
-    const url = `${API_URLS.FUND_DETAIL}${fundCode}.js?rt=${Date.now()}`
-    const script = document.createElement('script')
-    let done = false
-
-    const timer = setTimeout(() => {
-      if (done) return
-      done = true
-      cleanup()
-      resolve(null)
-    }, LSJZ_CONFIG.TIMEOUT)
-
-    function cleanup(): void {
-      clearTimeout(timer)
-      script.onload = null
-      script.onerror = null
-      if (script.parentNode) script.parentNode.removeChild(script)
-    }
-
-    script.onload = () => {
-      if (done) return
-      done = true
-      const trend = Array.isArray(w.Data_netWorthTrend) ? w.Data_netWorthTrend : null
-      cleanup()
-      // 清理全局变量，避免污染下一次加载
-      try { delete w.Data_netWorthTrend } catch { w.Data_netWorthTrend = undefined }
-      try { delete w.fS_name } catch { w.fS_name = undefined }
-      resolve(trend)
-    }
-    script.onerror = () => {
-      if (done) return
-      done = true
-      cleanup()
-      resolve(null)
-    }
-    script.src = url
-    document.head.appendChild(script)
-  })
 }

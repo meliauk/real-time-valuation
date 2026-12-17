@@ -9,6 +9,7 @@
  */
 
 import dayjs from 'dayjs'
+import type { FundRules } from '@/modules/holding/holding-types'
 import { beijingNow, getBeijingTodayStr } from '@/shared/utils/date-format'
 import { resolveMarketTradingDays } from '@/shared/market/trading-day'
 
@@ -33,11 +34,12 @@ const HOLIDAYS_2025 = [
 ]
 /** 2026年法定节假日 */
 const HOLIDAYS_2026 = [
-  '2026-01-01',
-  '2026-02-14', '2026-02-15', '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20',
+  '2026-01-01', '2026-01-02',
+  '2026-02-14', '2026-02-15', '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-23',
   '2026-04-04', '2026-04-05', '2026-04-06',
   '2026-05-01', '2026-05-02', '2026-05-03', '2026-05-04', '2026-05-05',
   '2026-06-19', '2026-06-20', '2026-06-21',
+  '2026-09-25',
   '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07',
 ]
 
@@ -54,6 +56,33 @@ function isHoliday(d: dayjs.Dayjs): boolean {
   return ALL_HOLIDAYS.has(d.format('YYYY-MM-DD'))
 }
 
+function readRules(raw: string): Record<string, FundRules> {
+  const rules: Record<string, FundRules> = JSON.parse(raw)
+  const validDate = (s: string) => typeof s === 'string' && dayjs(s).format('YYYY-MM-DD') === s
+  for (const [code, rule] of Object.entries(rules)) {
+    const dates = [rule.open ?? [], rule.closed ?? []]
+    if (!/^\d{6}$/.test(code) || !dates.every(list => Array.isArray(list) && list.every(validDate))) {
+      throw Error('基金日历配置错误')
+    }
+    for (const [day, event] of Object.entries(rule.events ?? {})) {
+      if (!validDate(day) || rule.closed?.includes(day) || !event || !Object.keys(event).length
+        || Object.keys(event).some(k => !['dividend','feePerShare','reinvestNav','split'].includes(k))) {
+        throw Error('基金事件配置错误')
+      }
+    }
+  }
+  return rules
+}
+
+export const fundRules = readRules(import.meta.env.VITE_FUND_RULES || '{}')
+
+export function isFundDay(code: string, date = beijingNow()) {
+  const rules = fundRules[code]
+  const day = date.format('YYYY-MM-DD')
+  if (rules?.closed?.includes(day)) return false
+  return rules?.open?.includes(day) || isCnTradingDay(date)
+}
+
 /** 判断是否为真正的 A股交易日（非周末 + 非节假日） */
 export function isCnTradingDay(date?: dayjs.Dayjs): boolean {
   const d = date ?? beijingNow()
@@ -61,33 +90,33 @@ export function isCnTradingDay(date?: dayjs.Dayjs): boolean {
 }
 
 /** 获取上一个 A股交易日（跳过周末和节假日），返回 YYYY-MM-DD */
-export function getPreviousTradingDay(date?: dayjs.Dayjs): string {
-  return getPreviousNTradingDay(1, date)
+export function getPreviousTradingDay(date?: dayjs.Dayjs, code = ''): string {
+  return getPreviousNTradingDay(1, date, code)
 }
 
 /** 获取下一个 A股交易日（跳过周末和节假日），返回 YYYY-MM-DD */
-export function getNextTradingDay(date?: dayjs.Dayjs): string {
-  return getNextNTradingDay(1, date)
+export function getNextTradingDay(date?: dayjs.Dayjs, code = ''): string {
+  return getNextNTradingDay(1, date, code)
 }
 
 /** 获取第 N 个未来 A股交易日（跳过周末和节假日），返回 YYYY-MM-DD */
-export function getNextNTradingDay(n: number = 1, date?: dayjs.Dayjs): string {
+export function getNextNTradingDay(n: number = 1, date?: dayjs.Dayjs, code = ''): string {
   let d = date ?? beijingNow()
   let count = 0
   while (count < n) {
     d = d.add(1, 'day')
-    if (isCnTradingDay(d)) count++
+    if (isFundDay(code, d)) count++
   }
   return d.format('YYYY-MM-DD')
 }
 
 /** 获取前第 N 个 A股交易日（跳过周末和节假日），返回 YYYY-MM-DD */
-export function getPreviousNTradingDay(n: number, date?: dayjs.Dayjs): string {
+export function getPreviousNTradingDay(n: number, date?: dayjs.Dayjs, code = ''): string {
   let d = date ?? beijingNow()
   let count = 0
   while (count < n) {
     d = d.subtract(1, 'day')
-    if (isCnTradingDay(d)) count++
+    if (isFundDay(code, d)) count++
   }
   return d.format('YYYY-MM-DD')
 }
@@ -103,12 +132,12 @@ export function getPreviousNTradingDay(n: number, date?: dayjs.Dayjs): string {
  *
  * @param n 交易日偏移，0=今天/顺延，1=下一个交易日，以此类推
  */
-export function getTradingDayFromToday(n: number, date?: dayjs.Dayjs): string {
+export function getTradingDayFromToday(n: number, date?: dayjs.Dayjs, code = ''): string {
   let d = date ?? beijingNow()
   // 先落到「当前或下一个交易日」（周末/节假日提交时顺延）
-  while (!isCnTradingDay(d)) d = d.add(1, 'day')
+  while (!isFundDay(code, d)) d = d.add(1, 'day')
   if (n <= 0) return d.format('YYYY-MM-DD')
-  return getNextNTradingDay(n, d)
+  return getNextNTradingDay(n, d, code)
 }
 
 /** 获取今日 A股日期字符串 YYYY-MM-DD */

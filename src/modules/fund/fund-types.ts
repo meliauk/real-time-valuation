@@ -50,6 +50,9 @@ export interface FundValuation {
   prevConfirmedGszzl?: number
   /** 估值涨跌幅（百分比） */
   gszzl: number
+  /** 兼容旧缓存数值字段，缺失时禁止展示或结算占位值。 */
+  rateMissing?: boolean
+  rateSource?: string
   /** 净值日期 - F10 lsjz 最新一条记录的日期，用于判断是否已有真实数据 */
   jzrq?: string
   /** 是否为预估值 - true 表示 gszzl/gz 来自 fundgz 估算，false 表示已确认 */
@@ -241,6 +244,10 @@ export interface ManagerChange {
  * 持仓金额/累计收益统一由涨跌幅驱动实时计算，不存遗留的 holdingAmount/accumulatedProfit/lastConfirmedNav 字段。
  */
 export interface Holding {
+  cashDividends?: number
+  feesPaid?: number
+  eventProfit?: number
+
   /** 持仓唯一ID */
   id: string
   /** 基金代码 */

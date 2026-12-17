@@ -1,3 +1,4 @@
+import { waitForPoll } from './poll-wait'
 /**
  * 实时线调度（Worker②）
  *
@@ -26,7 +27,7 @@ import { buildRealtimeQuote } from '@/modules/fund/calc/realtime-em-calc'
 
 let registered = false
 let loopRunning = false
-let heartbeatTimer: ReturnType<typeof setTimeout> | null = null
+let controller: AbortController | undefined
 /** 收盘后是否已取过今日涨跌快照（定格值）。
  *  收盘后今日涨跌不再变化，只需取一次定格；之后低频复查。重启/跨日重置为 false。 */
 let closedSnapshotTaken = false
@@ -52,17 +53,20 @@ export function startEmRealtimeLoop(): void {
   closedSnapshotTaken = false  // 启动重置：可能跨日/重启，重新取收盘快照
   lastSnapshotDay = ''
   placeholderSet = false       // 启动重置：T+1 实时占位重跑（跨日/重建后需重新占位）
-  void runRelayLoop()
+  controller = new AbortController()
+  void runRelayLoop(controller.signal)
 }
 
 /** 停止实时线 loop */
 export function stopEmRealtimeLoop(): void {
   loopRunning = false
-  if (heartbeatTimer) { clearTimeout(heartbeatTimer); heartbeatTimer = null }
+  controller?.abort()
 }
 
-async function runRelayLoop(): Promise<void> {
-  while (loopRunning) {
+async function runRelayLoop(signal: AbortSignal): Promise<void> {
+  while (!signal.aborted) {
+    if (document.hidden) await waitForPoll(signal)
+    if (signal.aborted) break
     const aTd = resolveMarketTradingDays('A')
     const hkTd = resolveMarketTradingDays('HK')
     const aNonTrading = aTd.isNonTradingDay
@@ -81,9 +85,7 @@ async function runRelayLoop(): Promise<void> {
         await tickOnce()
         closedSnapshotTaken = true  // 休市无数据可取，标记不再重试
       }
-      await new Promise<void>((resolve) => {
-        heartbeatTimer = setTimeout(() => { heartbeatTimer = null; resolve() }, FUND_LOOP_CONFIG.HEARTBEAT_INTERVAL)
-      })
+      await waitForPoll(signal, FUND_LOOP_CONFIG.HEARTBEAT_INTERVAL)
       continue
     }
 
@@ -95,15 +97,13 @@ async function runRelayLoop(): Promise<void> {
         const got = await tickOnce()
         if (got > 0) closedSnapshotTaken = true
       }
-      await new Promise<void>((resolve) => {
-        heartbeatTimer = setTimeout(() => { heartbeatTimer = null; resolve() }, FUND_LOOP_CONFIG.HEARTBEAT_INTERVAL)
-      })
+      await waitForPoll(signal, FUND_LOOP_CONFIG.HEARTBEAT_INTERVAL)
       continue
     }
 
     // 至少一个盘中：实时价在变，短间隔刷新
     await tickOnce()
-    await new Promise<void>((resolve) => { heartbeatTimer = setTimeout(() => { heartbeatTimer = null; resolve() }, 3000) })
+    await waitForPoll(signal, 3000)
   }
 }
 

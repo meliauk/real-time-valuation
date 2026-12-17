@@ -8,10 +8,24 @@
  * 关闭标签页/应用即清空。适合"本会话已处理过某事"的幂等标记。
  */
 
+// 页面生命周期内固定分区，切换身份时由新页面接管，旧页面卸载只写旧分区。
+export const SESSION_KEY = 'fund:auth:v2'
+function owner() {
+  try {
+    const id = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null')?.id
+    if (typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id)) return id
+  } catch {
+    return ''
+  }
+  return ''
+}
+export const pageOwner = owner()
+export const scopedKey = (key: string) => pageOwner ? 'fund:' + pageOwner + ':' + key : key
+
 /** 安全读取并 JSON.parse：失败或不存在返回 fallback */
 export function loadJSON<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = localStorage.getItem(scopedKey(key))
     if (!raw) return fallback
     return JSON.parse(raw) as T
   } catch {
@@ -22,7 +36,7 @@ export function loadJSON<T>(key: string, fallback: T): T {
 /** 安全 JSON.stringify 并写入：失败静默 */
 export function saveJSON(key: string, value: unknown): void {
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    localStorage.setItem(scopedKey(key), JSON.stringify(value))
   } catch {
     // 配额超限或隐私模式，静默
   }
@@ -31,7 +45,7 @@ export function saveJSON(key: string, value: unknown): void {
 /** 安全删除：失败静默 */
 export function removeKey(key: string): void {
   try {
-    localStorage.removeItem(key)
+    localStorage.removeItem(scopedKey(key))
   } catch {
     // 静默
   }
@@ -40,7 +54,7 @@ export function removeKey(key: string): void {
 /** 安全读取原始字符串：不存在或失败返回 null */
 export function loadString(key: string): string | null {
   try {
-    return localStorage.getItem(key)
+    return localStorage.getItem(scopedKey(key))
   } catch {
     return null
   }
@@ -49,7 +63,7 @@ export function loadString(key: string): string | null {
 /** 安全写入原始字符串：失败静默 */
 export function saveString(key: string, value: string): void {
   try {
-    localStorage.setItem(key, value)
+    localStorage.setItem(scopedKey(key), value)
   } catch {
     // 静默
   }

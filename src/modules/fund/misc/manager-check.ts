@@ -1,3 +1,4 @@
+import { loadFundSnapshot } from '../services/fund-snapshot'
 /**
  * 基金经理变更检测
  *
@@ -11,7 +12,7 @@
  */
 
 import type { KnownManager, ManagerChange } from '../fund-types'
-import { API_URLS, STORAGE_KEYS, FUND_VALUATION_CONFIG, LSJZ_CONFIG } from '@/config/constants'
+import { STORAGE_KEYS, FUND_VALUATION_CONFIG } from '@/config/constants'
 import { loadJSON, saveJSON } from '@/shared/cache/local-storage-io'
 import { getTodayStr } from '../valuation/cn-trading-day'
 
@@ -40,45 +41,10 @@ interface CurrentFundManager { name?: string }
  * @returns { name, manager }，取不到或经理为空返回 null
  */
 async function fetchFundManager(fundCode: string): Promise<{ name: string; manager: string } | null> {
-  return new Promise((resolve) => {
-    const w = window as any
-    const url = `${API_URLS.FUND_DETAIL}${fundCode}.js?rt=${Date.now()}`
-    const script = document.createElement('script')
-    let done = false
-
-    const timer = setTimeout(() => {
-      if (done) return
-      done = true
-      cleanup()
-      resolve(null)
-    }, LSJZ_CONFIG.TIMEOUT)
-
-    function cleanup(): void {
-      clearTimeout(timer)
-      if (script.parentNode) script.parentNode.removeChild(script)
-    }
-
-    script.onload = () => {
-      if (done) return
-      done = true
-      cleanup()
-      const manager = w.Data_currentFundManager?.[0]?.name
-      const name = w.fS_name ?? fundCode
-      if (!manager || manager === '--') {
-        resolve(null)
-        return
-      }
-      resolve({ name, manager })
-    }
-    script.onerror = () => {
-      if (done) return
-      done = true
-      cleanup()
-      resolve(null)
-    }
-    script.src = url
-    document.head.appendChild(script)
-  })
+  const data = (await loadFundSnapshot(fundCode))?.windowData
+  const manager = data?.Data_currentFundManager?.[0]?.name
+  if (!manager || manager === '--') return null
+  return { name: data?.fS_name ?? fundCode, manager }
 }
 
 /**

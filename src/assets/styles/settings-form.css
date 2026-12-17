@@ -205,3 +205,38 @@
   .settings-sub-page { padding: var(--spacing-sm); }
   .settings-sub-page .settings-header { padding: var(--spacing-sm) var(--spacing-md); }
 }
+
+.settings-sub-page .settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overscroll-behavior: contain;
+}
+.settings-sub-page .settings-body > * { flex: none; min-width: 0; }
+.settings-sub-page .switch { height: 44px; }
+.settings-sub-page .switch-slider { top: 10px; bottom: 10px; }
+.settings-sub-page .switch:focus-within .switch-slider { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.settings-sub-page .theme-btn { min-height: 40px; }
+@media (min-width: 1024px) {
+  .secondary-desk .settings-sub-page .settings-header.glass-card {
+    background: transparent;
+    padding: 0;
+    box-shadow: none;
+    border: none;
+    backdrop-filter: none;
+    gap: 18px;
+  }
+  .secondary-desk .settings-header .page-title { font-size: 24px; text-align: left; }
+  .secondary-desk .settings-header .back-btn { background: var(--paper); min-height: 36px; font-size: 14px; }
+  .settings-body .setting-item { min-height: 84px; padding: 16px 0; }
+  .settings-body .setting-label { font-size: 16px; }
+  .settings-body .setting-desc { font-size: 14px; }
+  .settings-body .select-input { min-height: 40px; min-width: 136px; }
+}
+@media (max-width: 480px) {
+  .settings-sub-page .settings-header { padding: 4px 10px; }
+  .settings-sub-page .setting-item { gap: 10px; }
+  .settings-sub-page .setting-item:has(.theme-switch) { flex-wrap: wrap; }
+  .settings-sub-page .theme-btn { min-height: 44px; }
+  .settings-sub-page .select-input { max-width: 48%; }
+}
