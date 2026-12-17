@@ -32,6 +32,11 @@
 - [x] 发信通道已切到 QQ 邮箱（smtp.qq.com:465，发件人「基攻宝」），原 163 授权码实测已失效；注册仍保持 mailer_autoconfirm=true，找回密码走真实发信。
 - [ ] 如需更高安全性，可改为注册强制邮箱验证；改后未验证邮箱无法登录，需前端提示同步调整。
 
+## 前端体验待优化
+
+- [ ] 登录注册页缺少本地校验：提交前应校验邮箱格式与密码长度（Supabase 要求至少 6 位），并在失败时透出服务端的 msg 与 error_code。当前统一显示“注册失败，请检查邮箱、密码要求或稍后重试”，无法区分密码过短、邮箱格式错和账号已存在（user_already_exists）。
+- [ ] 首次访问偏慢：首屏需下载 index.html 2.7 KB、index.js 353 KB（gzip 126 KB）、vendor.js 109 KB（gzip 42 KB）、index.css 158 KB（gzip 约 20 KB），合计约 190 KB gzip。实测 GitHub Pages TLS 握手 2.1 秒、HTML TTFB 2.6 秒。可选方案：首屏瘦身与按需引入（预计降到 120 KB 左右），或在 fund.v0710.top 前挂七牛 CDN 回源 GitHub Pages。
+
 ## 已完成的本地检查
 
 - [x] 前端离线测试、生产构建及独立 API 自动化测试。
