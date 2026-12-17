@@ -38,6 +38,9 @@
 - [x] 持仓录入已支持小数：金额与份额输入改为文本 + inputmode=decimal，避免 type=number 配合 v-model.number 吃掉小数点；提交时统一用 decimalOf 转换，另有 tests/decimal-input.test.ts 覆盖清洗与转换。
 - [x] 新增基金后 PC 列表周期收益空白已修复：新增即拉取周期收益，表头固定 5 列，缺失值显示 --。
 - [x] 基金列表已支持复制：桌面可框选，右键菜单“复制该行”，工具栏“复制列表”（TSV，遵循隐私开关）。
+- [x] 首屏白屏已加固：骨架屏 + 8 秒重试按钮 + 资源 404 自愈重载；Pages 发布保留旧 assets。
+- [x] 前端已同源部署到 129.225.186.19（https://fund-api.v0710.top/），HTML 不缓存、assets immutable，与 /api/v1 同源。
+- [ ] 对比 https://fund.v0710.top 与 https://fund-api.v0710.top 的实际体感速度，再决定是否把主域名切到自托管。
 - [ ] 首次访问偏慢：首屏需下载 index.html 2.7 KB、index.js 353 KB（gzip 126 KB）、vendor.js 109 KB（gzip 42 KB）、index.css 158 KB（gzip 约 20 KB），合计约 190 KB gzip。实测 GitHub Pages TLS 握手 2.1 秒、HTML TTFB 2.6 秒。可选方案：首屏瘦身与按需引入（预计降到 120 KB 左右），或在 fund.v0710.top 前挂七牛 CDN 回源 GitHub Pages。
 
 ## 已完成的本地检查

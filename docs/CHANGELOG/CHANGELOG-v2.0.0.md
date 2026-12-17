@@ -12,6 +12,9 @@
 - 修复新增基金后 PC 列表周期收益整片空白：addFund 与 batchAddFunds 新增后立即拉取该基金周期收益；表头改为固定 5 列（近1周～近1年），单元格按标题取值，缺失显示 -- 并保持列对齐，不再依赖第一行数据决定表头。
 - 修复仪表盘悬浮白底白字：深蓝渐变抽为 --dash-strip-bg，新增 .dashboard-strip.glass-card:hover 覆盖全局 glass-card 与 html.no-glass 的浅色 hover 背景，浅色主题下悬浮保持深蓝底，手机端点击同样不再发白。
 - 基金列表支持复制：桌面端放开文本选中（user-select 仅对触屏生效），长按菜单在桌面改为右键触发，菜单新增“复制该行”，表格表头与卡片工具栏新增“复制列表”。复制内容为 TSV（直接粘贴进 Excel），遵循隐私开关脱敏。新增 shared/utils/clipboard-text.ts 与 tests/clipboard-text.test.ts。
+- 首屏加固：index.html 增加骨架屏、8 秒后显示“网络较慢，点此重试”、资源加载失败自动带 ?v= 时间戳重载一次（sessionStorage 限流），并对 fund-api、Supabase 及行情域名做 preconnect/dns-prefetch。
+- 发布策略：Pages 工作流上传前抓取线上仍被引用的旧 assets 一并发布，消除发布瞬间旧缓存页面 404 白屏。
+- 前端同源部署：dist 同步发布到 129.225.186.19 的 /apps/fund-web，nginx 以 https://fund-api.v0710.top 根路径托管前端并反代 /api/v1，HTML 不缓存、assets 一年 immutable，前端与接口同源免跨域。
 
 - 增加腾讯同日净值核对、场内 ETF 单只延时主力净流入、独立行业涨跌榜和整榜回退。Stock SDK 2.5.0 按需加载。
 

@@ -2,7 +2,7 @@
 
 基攻宝是一款支持桌面和手机的基金看板。可以搜索基金、管理自选与持仓、查看盘中估算和披露净值，并跟踪指数、股票、ETF 排行和资讯。盘中估算可能与最终披露值不同，核对收益时请同时查看数据类型与净值所属日。
 
-[在线看板](https://fund.v0710.top/#/pc) · [使用指南](docs/USAGE/USAGE-v2.0.0.md) · [技术文档](docs/TECHNICAL.md)
+[在线看板](https://fund.v0710.top/#/pc) · [同源加速版](https://fund-api.v0710.top/#/pc) · [使用指南](docs/USAGE/USAGE-v2.0.0.md) · [技术文档](docs/TECHNICAL.md)
 
 ## 当前版本
 
