@@ -9,6 +9,7 @@
 - 后端域名 fund-api.v0710.top 指向 129.225.186.19 并启用 Let's Encrypt HTTPS，前端构建的 VITE_NAV_API_URL 统一改为 https://fund-api.v0710.top。
 - 登录注册体验修复：提交前校验邮箱格式与密码长度（至少 6 位），认证失败按 error_code 显示具体原因（该邮箱已注册、密码强度不足、邮箱或密码不正确、操作过于频繁等）；登录页新增“忘记密码”，调用 /auth/v1/recover 通过自定义 SMTP 发送重置邮件。
 - 修复持仓录入无法输入小数点：金额与份额输入由 type=number 的 v-model.number 改为文本输入 + inputmode=decimal，模型改存字符串，提交时用 decimalOf 转换。涉及 manage.vue 与基金详情的加仓、减仓、持仓金额、累计收益共 8 个输入，新增 shared/decimal-input.ts 与单元测试。
+- 修复新增基金后 PC 列表周期收益整片空白：addFund 与 batchAddFunds 新增后立即拉取该基金周期收益；表头改为固定 5 列（近1周～近1年），单元格按标题取值，缺失显示 -- 并保持列对齐，不再依赖第一行数据决定表头。
 
 - 增加腾讯同日净值核对、场内 ETF 单只延时主力净流入、独立行业涨跌榜和整榜回退。Stock SDK 2.5.0 按需加载。
 

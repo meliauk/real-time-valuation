@@ -93,7 +93,7 @@
                 <th class="col-todayProfit">今日收益</th>
                 <th class="col-totalProfit">累计收益</th>
                 <th class="col-lastNetValue">昨日净值</th>
-                <th v-if="pcMode" v-for="pr in (sortedRows[0]?.periodReturns || [])" :key="pr.title" class="col-periodReturn">{{ pr.title }}</th>
+                <th v-if="pcMode" v-for="t in PERIOD_TITLES" :key="t" class="col-periodReturn">{{ t }}</th>
               </tr>
             </thead>
             <tbody>
@@ -195,11 +195,12 @@
                     </span>
                   </div>
                 </td>
-                <!-- PC 端周期收益列 -->
-                <td v-if="pcMode" v-for="pr in row.periodReturns" :key="pr.title" class="col-periodReturn">
-                  <span :class="['period-val font-number', pr.value > 0 ? 'text-rise' : pr.value < 0 ? 'text-fall' : 'text-flat']">
-                    {{ pr.value > 0 ? '+' : '' }}{{ pr.value.toFixed(2) }}%
+                <!-- PC 端周期收益列：固定 5 列，缺失显示 -- 保持列对齐 -->
+                <td v-if="pcMode" v-for="(val, idx) in (periodValues.get(row.fundCode) || [])" :key="idx" class="col-periodReturn">
+                  <span v-if="val !== null" :class="['period-val font-number', val > 0 ? 'text-rise' : val < 0 ? 'text-fall' : 'text-flat']">
+                    {{ val > 0 ? '+' : '' }}{{ val.toFixed(2) }}%
                   </span>
+                  <span v-else class="period-val font-number text-muted">--</span>
                 </td>
               </tr>
             </tbody>
@@ -364,6 +365,19 @@ const settingsStore = useSettingsStore()
 const holdingStore = useHoldingStore()
 const p = computed(() => settingsStore.privacy)
 const privacyPopoverVisible = ref(false)
+
+/** PC 周期收益列固定表头：行数据缺失时表头也常显，保证列数与对齐稳定 */
+const PERIOD_TITLES = ['近1周', '近1月', '近3月', '近6月', '近1年']
+
+/** 按固定标题顺序取每只基金的周期收益，未取到返回 null 供表格显示 -- */
+const periodValues = computed(() => {
+  const map = new Map<string, (number | null)[]>()
+  for (const row of props.sortedRows) {
+    map.set(row.fundCode, PERIOD_TITLES.map(title =>
+      row.periodReturns.find(pr => pr.title === title)?.value ?? null))
+  }
+  return map
+})
 
 /** 待确认操作徽章：该基金有 pending 的买卖计划时返回徽章内容，无则 null。
  *  ⚠️ 判据必须与 executePendingActions 的结算条件同步——旧实现用 `scheduledDate <= today` 隐藏徽章，

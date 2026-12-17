@@ -165,6 +165,8 @@ export const useFundStore = defineStore('fund', () => {
     fundCodes.value = [...fundCodes.value, code]
     if (name) setFundName(code, name)
     persistFundCodes()
+    // 新增即补齐周期收益，避免 PC 列表近1周～近1年整片空白（原先只在 PC 首页挂载时整体拉取）
+    void fetchPeriodReturns([code])
     return true
   }
 
@@ -182,6 +184,8 @@ export const useFundStore = defineStore('fund', () => {
     fundCodes.value = [...fundCodes.value, ...valid.map(v => v.code)]
     for (const v of valid) if (v.name) setFundName(v.code, v.name)
     persistFundCodes()
+    // 批量新增同样立即补齐周期收益
+    if (valid.length) void fetchPeriodReturns(valid.map(v => v.code))
     return valid.length
   }
 
