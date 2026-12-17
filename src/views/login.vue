@@ -64,6 +64,13 @@
           </button>
         </form>
 
+        <!-- 忘记密码：仅登录态显示，用当前填写的邮箱发送重置邮件 -->
+        <div v-if="!register" class="auth-forgot">
+          <button type="button" class="auth-link auth-forgot-btn" :disabled="sending" @click="handleForgotPassword">
+            {{ sending ? '发送中…' : '忘记密码？' }}
+          </button>
+        </div>
+
         <!-- 去注册 -->
         <div v-if="!register" class="auth-switch">
           <span>还没有账号？</span>
@@ -87,6 +94,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { useAuthStore } from '@/modules/auth/auth-store'
+import { sendRecovery } from '@/modules/sync/supabase-client'
 import { useBreakpoint } from '@/composables/use-breakpoint'
 
 const router = useRouter()
@@ -97,13 +105,43 @@ function back() {
 const authStore = useAuthStore()
 const { isDesktop } = useBreakpoint()
 
+/** 邮箱格式校验，与浏览器 type=email 的宽松规则保持一致 */
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+
 const username = ref('')
 const loading = ref(false)
+const sending = ref(false)
 
 const password = ref('')
+
+/** 提交前本地校验邮箱与密码，避免明显错误交给服务端 */
+function valid(): boolean {
+  const email = username.value.trim()
+  if (!email) { ElMessage.warning('请输入邮箱'); return false }
+  if (!EMAIL_PATTERN.test(email)) { ElMessage.warning('邮箱格式不正确'); return false }
+  if (!password.value) { ElMessage.warning('请输入密码'); return false }
+  if (props.register && password.value.length < 6) { ElMessage.warning('密码至少 6 位'); return false }
+  return true
+}
+
+/** 用当前填写的邮箱请求发送重置密码邮件 */
+async function handleForgotPassword(): Promise<void> {
+  const email = username.value.trim()
+  if (!EMAIL_PATTERN.test(email)) { ElMessage.warning('请先填写正确的邮箱'); return }
+  if (sending.value) return
+  sending.value = true
+  try {
+    const res = await sendRecovery(email)
+    if (res.ok) ElMessage.success('重置邮件已发送，请查收邮箱（含垃圾箱）')
+    else ElMessage.warning(res.error || '发送失败，请稍后重试')
+  } finally {
+    sending.value = false
+  }
+}
+
 async function handleLogin(): Promise<void> {
   if (loading.value) return
-  if (!username.value.trim()) { ElMessage.warning('请输入邮箱'); return }
+  if (!valid()) return
   loading.value = true
   try {
     const res = await (props.register ? authStore.register : authStore.login)(username.value, password.value)
@@ -225,6 +263,22 @@ async function handleLogin(): Promise<void> {
   transition: color var(--transition-fast);
 }
 .auth-link:hover { color: var(--color-primary); }
+
+/* 忘记密码入口：靠右的纯文字按钮 */
+.auth-forgot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: calc(var(--spacing-xs) * -1);
+}
+.auth-forgot-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-size: var(--font-xs);
+  font-family: inherit;
+}
+.auth-forgot-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .auth-note {
   font-size: 11px;

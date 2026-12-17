@@ -13,6 +13,13 @@ function session(): CloudSession | null {
 
 export const currentEmail = () => session()?.email ?? null
 
+/** Supabase 返回的错误，保留 HTTP 状态与业务错误码，供上层映射中文提示 */
+class ApiError extends Error {
+  constructor(readonly status: number, readonly errorCode: string, message: string) {
+    super(message)
+  }
+}
+
 async function request(path: string, body?: unknown, token?: string) {
   if (!cfg.key.startsWith('sb_publishable_') || !cfg.url.startsWith('https://') || new URL(cfg.url).origin !== cfg.url) {
     throw Error('未配置云同步')
@@ -22,7 +29,11 @@ async function request(path: string, body?: unknown, token?: string) {
     headers: { apikey: cfg.key, 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(10000),
   })
-  if (!res.ok) throw Error('请求失败，请检查登录状态和网络')
+  if (!res.ok) {
+    // 读取响应体保留 error_code 与 msg，避免所有失败都退化成同一句提示
+    const detail = await res.json().catch(() => null) as { error_code?: string; msg?: string } | null
+    throw new ApiError(res.status, detail?.error_code ?? '', detail?.msg ?? '')
+  }
   return res.status === 204 ? null : res.json()
 }
 
@@ -43,9 +54,37 @@ export async function authenticate(email: string, password: string, register: bo
     storeSession(data)
     sessionStorage.removeItem('fund:asked')
     return { ok: true }
-  } catch {
-    return { ok: false, error: !cfg.key ? '未配置云同步' : register ? '注册失败，请检查邮箱、密码要求或稍后重试' : '登录失败，请检查邮箱、密码和邮件确认状态' }
+  } catch (e) {
+    return { ok: false, error: authMessage(e, register) }
   }
+}
+
+/** 找回密码：请求 Supabase 向该邮箱发送重置邮件 */
+export async function sendRecovery(email: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await request('/auth/v1/recover', { email: email.trim() })
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: authMessage(e, false) }
+  }
+}
+
+/** 把认证接口错误码映射成可读中文，未命中时回落到通用提示 */
+function authMessage(e: unknown, register: boolean): string {
+  if (!cfg.key) return '未配置云同步'
+  const err = e instanceof ApiError ? e : null
+  switch (err?.errorCode) {
+    case 'user_already_exists': return '该邮箱已注册，请直接登录'
+    case 'weak_password': return '密码强度不足，请至少设置 6 位'
+    case 'invalid_credentials': return '邮箱或密码不正确'
+    case 'email_not_confirmed': return '邮箱尚未验证，请先完成邮件确认'
+    case 'validation_failed': return '邮箱格式不正确，请检查后重试'
+    case 'over_email_send_rate_limit':
+    case 'over_request_rate_limit': return '操作过于频繁，请稍后再试'
+    default: break
+  }
+  if (!err) return '网络异常，请稍后重试'
+  return err.message || (register ? '注册失败，请检查邮箱和密码要求' : '登录失败，请检查邮箱和密码')
 }
 
 let refreshing: Promise<string> | undefined

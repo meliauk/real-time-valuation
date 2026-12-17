@@ -34,7 +34,7 @@
 
 ## 前端体验待优化
 
-- [ ] 登录注册页缺少本地校验：提交前应校验邮箱格式与密码长度（Supabase 要求至少 6 位），并在失败时透出服务端的 msg 与 error_code。当前统一显示“注册失败，请检查邮箱、密码要求或稍后重试”，无法区分密码过短、邮箱格式错和账号已存在（user_already_exists）。
+- [x] 登录注册页已补本地校验与服务端错误透出：邮箱格式、密码至少 6 位，失败按 error_code 显示具体原因（账号已存在、密码过短、密码错误等）；登录页新增“忘记密码”，走 Supabase 自定义 SMTP 发送重置邮件。
 - [ ] 首次访问偏慢：首屏需下载 index.html 2.7 KB、index.js 353 KB（gzip 126 KB）、vendor.js 109 KB（gzip 42 KB）、index.css 158 KB（gzip 约 20 KB），合计约 190 KB gzip。实测 GitHub Pages TLS 握手 2.1 秒、HTML TTFB 2.6 秒。可选方案：首屏瘦身与按需引入（预计降到 120 KB 左右），或在 fund.v0710.top 前挂七牛 CDN 回源 GitHub Pages。
 
 ## 已完成的本地检查

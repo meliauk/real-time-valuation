@@ -7,6 +7,7 @@
 - Supabase 项目 mkrwnqvpdhnlixbtbikk 已执行 user-sync.sql、fund-nav.sql、nav-ingestion.sql，服务端切换 DATA_MODE=supabase；前端 Pages 仓库变量 VITE_SUPABASE_PUBLISHABLE_KEY 已配置。
 - 认证发信改用 QQ 邮箱 SMTP（smtp.qq.com:465），原 163 授权码失效；注册仍为自动确认，找回密码走自定义 SMTP。
 - 后端域名 fund-api.v0710.top 指向 129.225.186.19 并启用 Let's Encrypt HTTPS，前端构建的 VITE_NAV_API_URL 统一改为 https://fund-api.v0710.top。
+- 登录注册体验修复：提交前校验邮箱格式与密码长度（至少 6 位），认证失败按 error_code 显示具体原因（该邮箱已注册、密码强度不足、邮箱或密码不正确、操作过于频繁等）；登录页新增“忘记密码”，调用 /auth/v1/recover 通过自定义 SMTP 发送重置邮件。
 
 - 增加腾讯同日净值核对、场内 ETF 单只延时主力净流入、独立行业涨跌榜和整榜回退。Stock SDK 2.5.0 按需加载。
 

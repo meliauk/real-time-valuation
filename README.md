@@ -73,7 +73,7 @@ npm run preview -- --host 127.0.0.1 --port 4173
 | --- | --- |
 | 净值比对 | 设置 VITE_NAV_API_URL 为 API 基地址，VITE_NAV_MODE 先用 compare。核对浏览器控制台的差异后改为 prefer，VITE_NAV_CODES 填逗号分隔的六位基金代码，全部启用用 *。恢复 off 即停用。盘中估算和历史仍用原来源 |
 | 持仓事件 | VITE_FUND_RULES 填单行 JSON，配置各基金开放日、休市日、分红、再投、费用及折算，见[数据示例](docs/DATA_FLOW.md#基金事件) |
-| 账号同步 | 独立测试项目开启 Supabase 邮箱密码认证，先审核并执行 [user-sync.sql](server/sql/user-sync.sql)。VITE_SUPABASE_URL 填 HTTPS 项目源地址，VITE_SUPABASE_PUBLISHABLE_KEY 只能填 sb_publishable_ 开头的公开密钥。未配置时可使用游客模式 |
+| 账号同步 | 独立测试项目开启 Supabase 邮箱密码认证，先审核并执行 [user-sync.sql](server/sql/user-sync.sql)。VITE_SUPABASE_URL 填 HTTPS 项目源地址，VITE_SUPABASE_PUBLISHABLE_KEY 只能填 sb_publishable_ 开头的公开密钥。未配置时可使用游客模式。登录页提供“忘记密码”，通过 Supabase 自定义 SMTP 发送重置邮件；注册与登录失败会显示服务端返回的具体原因 |
 | 采集与回填 | 默认关闭。授权接口格式、建表顺序、启动和回填命令见[服务端说明](server/README.md) |
 
 **迁移注意**　账号 SQL 会撤销旧 user_configs 表的客户端权限。原记录保留，旧客户端将无法继续同步。先备份并核验旧记录归属，禁止仅凭同名自动绑定。登录账号与游客各自保留本地数据。若旧部署使用过高权限密钥，启用新版本前需轮换并清理旧发布包。
