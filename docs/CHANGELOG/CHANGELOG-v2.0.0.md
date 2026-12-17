@@ -4,6 +4,7 @@
 
 - 独立 API 新增 REDIS_HOST 环境变量，支持 Redis 与其他服务分机部署；未设置时仍默认回环地址。同步更新 server/.env.example、根 README 与[技术文档](../TECHNICAL.md)。
 - 已在 Oracle 云主机 129.225.186.19 的 /apps/fund-api 完成 Node 22 与 systemd 部署，Nginx 仅暴露 80 端口反代 /api/v1/ 与 /health，数据模式先以 disabled 启动；Redis 复用 129.225.162.211 并启用密码。
+- Supabase 项目 mkrwnqvpdhnlixbtbikk 已执行 user-sync.sql、fund-nav.sql、nav-ingestion.sql，服务端切换 DATA_MODE=supabase；前端 Pages 仓库变量 VITE_SUPABASE_PUBLISHABLE_KEY 已配置。
 
 - 增加腾讯同日净值核对、场内 ETF 单只延时主力净流入、独立行业涨跌榜和整榜回退。Stock SDK 2.5.0 按需加载。
 

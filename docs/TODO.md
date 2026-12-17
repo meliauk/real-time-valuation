@@ -24,9 +24,11 @@
 
 - [x] 独立 API 部署至 129.225.186.19 的 /apps/fund-api，Node 22 + systemd 托管，Nginx 用 80 端口反代 /api/v1/ 与 /health，当前 DATA_MODE=disabled。
 - [x] Redis 改为分机接入 129.225.162.211（新增 REDIS_HOST），保留密码校验。
-- [ ] Supabase 建表与后端密钥下发后切换 DATA_MODE=supabase。
+- [x] Supabase 已完成建表并切换 DATA_MODE=supabase：fund_nav_public、fund_nav_latest、nav_revisions、account_snapshots 及 import_nav、save_snapshot 均已就位，服务端使用 sb_secret_ 密钥。
+- [x] GitHub Pages 仓库变量 VITE_SUPABASE_PUBLISHABLE_KEY 已配置，前端云同步可用（项目开启 mailer_autoconfirm，注册无需邮件确认）。
 - [ ] 域名与 HTTPS 接入后再启用前端净值比对。当前 API 为 http，Pages 为 https，直接切换会被浏览器按混合内容拦截。
-- [ ] 采集进程仍缺授权接口地址与令牌，COLLECT_ENABLED 保持关闭。
+- [ ] 采集进程仍缺授权接口地址与令牌，COLLECT_ENABLED 保持关闭；在入库数据前单只基金接口返回 404 missing。
+- [ ] 163 SMTP 仅用于找回密码等通知类邮件，需在 Supabase 控制台 Authentication → SMTP 配置（或用 Management Token 下发）。
 
 ## 已完成的本地检查
 
