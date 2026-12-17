@@ -18,7 +18,90 @@
          apple-touch-icon 供 iOS 添加到主屏图标。 -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
+    <!-- 首屏关键域名预连接：提前完成 DNS/TLS，减少首个接口的等待 -->
+    <link rel="preconnect" href="https://fund-api.v0710.top" crossorigin />
+    <link rel="dns-prefetch" href="https://fund-api.v0710.top" />
+    <link rel="preconnect" href="https://mkrwnqvpdhnlixbtbikk.supabase.co" crossorigin />
+    <link rel="dns-prefetch" href="https://mkrwnqvpdhnlixbtbikk.supabase.co" />
+    <link rel="dns-prefetch" href="https://fund.eastmoney.com" />
+    <link rel="dns-prefetch" href="https://fundgz.1234567.com.cn" />
+    <link rel="dns-prefetch" href="https://qt.gtimg.cn" />
+    <link rel="dns-prefetch" href="https://hq.sinajs.cn" />
     <title>基攻宝</title>
+    <style>
+      /* 首屏骨架：JS 未就绪时避免纯文字「正在加载」的生硬等待感 */
+      #vue-fallback {
+        min-height: 100vh;
+        padding: 16px;
+        box-sizing: border-box;
+        background: #0d1524;
+        color: #94a3b8;
+        font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      #vue-fallback .boot-hero {
+        height: 132px;
+        border-radius: 16px;
+        background: linear-gradient(110deg, #14264a, #1b3a6b 60%, #14264a);
+        animation: boot-pulse 1.4s ease-in-out infinite;
+      }
+      #vue-fallback .boot-row {
+        height: 64px;
+        border-radius: 12px;
+        background: #16233a;
+        animation: boot-pulse 1.4s ease-in-out infinite;
+      }
+      #vue-fallback .boot-tip { text-align: center; font-size: 13px; margin: 8px 0 0 }
+      #vue-fallback .boot-retry {
+        display: none;
+        align-self: center;
+        margin-top: 4px;
+        padding: 8px 18px;
+        border-radius: 8px;
+        border: 1px solid #2b4a7d;
+        background: #1b3a6b;
+        color: #dbe7ff;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      @keyframes boot-pulse {
+        0%, 100% { opacity: .55 }
+        50% { opacity: .9 }
+      }
+    </style>
+    <script>
+      /* 首屏自愈：发布后旧缓存的 HTML 会引用已被删除的哈希资源（404）导致永久白屏。
+         监听资源加载失败后带 ?v=时间戳 重载一次，用 sessionStorage 限流避免死循环。 */
+      (function () {
+        var KEY = 'jgb:boot-reload';
+        window.addEventListener('error', function (e) {
+          var el = e.target;
+          if (!el || (el.tagName !== 'SCRIPT' && el.tagName !== 'LINK')) return;
+          try {
+            if (Date.now() - Number(sessionStorage.getItem(KEY) || 0) < 60000) return;
+            sessionStorage.setItem(KEY, String(Date.now()));
+          } catch (err) { return; }
+          var url = new URL(location.href);
+          url.searchParams.set('v', String(Date.now()));
+          location.replace(url.toString());
+        }, true);
+        /* 8 秒仍未挂载则露出重试按钮，避免无限等待 */
+        window.setTimeout(function () {
+          if (document.getElementById('vue-fallback')) {
+            var btn = document.getElementById('boot-retry');
+            if (btn) btn.style.display = 'inline-block';
+          }
+        }, 8000);
+        /* 手动重试：同样带时间戳绕过 HTML 缓存 */
+        window.__jgbBootRetry = function () {
+          var url = new URL(location.href);
+          url.searchParams.set('v', String(Date.now()));
+          location.replace(url.toString());
+        };
+      })();
+    </script>
     <script>
       // 防止主题闪烁（FOUC）：渲染前读取用户偏好设 class，默认深色
       (function() {
@@ -36,11 +119,17 @@
         }
       })();
     </script>
+    <script type="module" src="/src/main.ts"></script>
   </head>
   <body class="antialiased">
     <div id="app">
-      <div id="vue-fallback" style="color:#94a3b8;padding:24px;text-align:center;font-size:14px;">正在加载...</div>
+      <div id="vue-fallback">
+        <div class="boot-hero"></div>
+        <div class="boot-row"></div>
+        <div class="boot-row"></div>
+        <p class="boot-tip">正在加载行情…</p>
+        <button id="boot-retry" class="boot-retry" type="button" onclick="window.__jgbBootRetry()">网络较慢，点此重试</button>
+      </div>
     </div>
-    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

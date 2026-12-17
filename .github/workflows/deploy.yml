@@ -49,6 +49,19 @@ jobs:
           esac
           npm run build
 
+      - name: Preserve previous assets
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          # 抓取线上仍被旧 HTML 引用的哈希资源一并发布，避免发布瞬间旧缓存页面 404 白屏
+          html=$(curl -fsS --max-time 10 https://fund.v0710.top/ || true)
+          for path in $(printf '%s' "$html" | grep -o '/assets/[A-Za-z0-9._-]*' | sort -u); do
+            name=${path##*/}
+            [ -f "dist/assets/$name" ] && continue
+            curl -fsS --max-time 20 "https://fund.v0710.top$path" -o "dist/assets/$name" || true
+          done
+          echo "assets: $(ls dist/assets | wc -l)"
+
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:
