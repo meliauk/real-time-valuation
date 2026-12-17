@@ -17,6 +17,7 @@
 - 前端同源部署：dist 同步发布到 129.225.186.19 的 /apps/fund-web，nginx 以 https://fund-api.v0710.top 根路径托管前端并反代 /api/v1，HTML 不缓存、assets 一年 immutable，前端与接口同源免跨域。
 - 主域名切换：fund.v0710.top 由 GitHub Pages 改为 A 记录指向 129.225.186.19，签发独立 Let's Encrypt 证书（有效期至 2027-03-17），80 端口统一 301 到 https；fund-api.v0710.top 保留为备用入口，两个域名共用同一份前端与后端。
 - 自选股行情增加腾讯兜底：东财 push2 在部分网络被网关拦截（带 Referer 返回 502、无 Referer 返回空）时，stock-service 对未取到行情的代码改用 qt.gtimg，可补齐名称、现价、涨跌、今开、最高、最低、成交额、换手率、市盈率、市净率。此前东财失败会导致卡片只显示代码且全部为 --。
+- 前端发布纳入 CI：deploy.yml 增加 web-dist 产物与 deploy-web 作业，通过密钥登录把同一份 dist 发到 129.225.186.19，新增 deploy/web-activate.sh 负责解包、切换软链、保留最近 5 版与本机健康检查，且不修改 nginx 配置。
 
 - 增加腾讯同日净值核对、场内 ETF 单只延时主力净流入、独立行业涨跌榜和整榜回退。Stock SDK 2.5.0 按需加载。
 

@@ -42,7 +42,7 @@
 - [x] 前端已同源部署到 129.225.186.19（https://fund-api.v0710.top/），HTML 不缓存、assets immutable，与 /api/v1 同源。
 - [x] 主域名 fund.v0710.top 已切到 129.225.186.19，独立证书签发完成，80 统一 301 到 https，fund-api.v0710.top 保留为备用入口。
 - [x] 自选股行情已加腾讯兜底，东财 push2 被拦截时仍能显示名称与全部字段。
-- [ ] 发布流程需覆盖 A 服务器：当前 Pages 由工作流自动发布，主域名所在 A 的前端仍是手工 scp 发布，建议把 dist 同步进工作流或在 A 上拉取发布包。
+- [x] 前端发布已覆盖 A 服务器：工作流同时上传 artifact 并执行 deploy/web-activate.sh，切换软链后做本机健康检查，不改 nginx 配置。
 - [ ] GitHub Pages 的自定义域已失效，可择机在仓库 Settings → Pages 清掉，或保留 meliauk.github.io 作为静态备份。
 - [ ] 前端与接口当前分属两个域名（fund 与 fund-api），如需彻底同源可把 VITE_NAV_API_URL 改为相对路径并在两个站点都代理 /api/v1。
 - [ ] 首次访问偏慢：首屏需下载 index.html 2.7 KB、index.js 353 KB（gzip 126 KB）、vendor.js 109 KB（gzip 42 KB）、index.css 158 KB（gzip 约 20 KB），合计约 190 KB gzip。实测 GitHub Pages TLS 握手 2.1 秒、HTML TTFB 2.6 秒。可选方案：首屏瘦身与按需引入（预计降到 120 KB 左右），或在 fund.v0710.top 前挂七牛 CDN 回源 GitHub Pages。

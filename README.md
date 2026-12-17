@@ -65,6 +65,8 @@ npm run preview -- --host 127.0.0.1 --port 4173
 
 [Pages 工作流](.github/workflows/deploy.yml) 使用 Node 22，执行安装、测试和构建。在仓库 Settings → Pages 中选择 GitHub Actions。符合路径规则的 `master` 推送或该分支手动运行可发布，PR 只检查。仅修改 `docs/` 会被忽略，根 README 的变更也可能触发构建。`npm run deploy` 会向 `gh-pages` 分支推送，请勿用于本地预览。
 
+同一个工作流还会把同一份 `dist` 发布到主域名所在的 129.225.186.19：构建产物以 artifact 传给 `deploy-web` 作业，经 scp 上传后由 [web-activate.sh](deploy/web-activate.sh) 解包、切换 `/apps/fund-web/current` 软链并做本机健康检查，只保留最近 5 个版本。该脚本不改 nginx 配置。启用条件为仓库变量 `WEB_DEPLOY_ENABLED=true`，并需要变量 `SERVER_HOST`、`SERVER_PORT`、`SERVER_USER` 与 Secrets `SERVER_SSH_KEY`、`SERVER_KNOWN_HOSTS`。主域名证书与反向代理配置仍由服务器侧维护。
+
 ## 可选功能配置
 
 前端变量写入根目录本机环境文件或构建环境，变更后重启开发服务或重新构建。不要把服务端密钥放进任何 VITE 变量。
