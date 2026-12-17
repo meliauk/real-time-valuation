@@ -35,21 +35,5 @@
     "vite": "^5.0.0",
     "vitest": "^3.2.7",
     "vue-tsc": "^2.0.0"
-  },
-  "main": "postcss.config.js",
-  "directories": {
-    "doc": "docs",
-    "test": "tests"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/meliauk/real-time-valuation.git"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/meliauk/real-time-valuation/issues"
-  },
-  "homepage": "https://github.com/meliauk/real-time-valuation#readme"
+  }
 }
