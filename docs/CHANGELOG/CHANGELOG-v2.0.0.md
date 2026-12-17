@@ -11,6 +11,7 @@
 - 修复持仓录入无法输入小数点：金额与份额输入由 type=number 的 v-model.number 改为文本输入 + inputmode=decimal，模型改存字符串，提交时用 decimalOf 转换。涉及 manage.vue 与基金详情的加仓、减仓、持仓金额、累计收益共 8 个输入，新增 shared/decimal-input.ts 与单元测试。
 - 修复新增基金后 PC 列表周期收益整片空白：addFund 与 batchAddFunds 新增后立即拉取该基金周期收益；表头改为固定 5 列（近1周～近1年），单元格按标题取值，缺失显示 -- 并保持列对齐，不再依赖第一行数据决定表头。
 - 修复仪表盘悬浮白底白字：深蓝渐变抽为 --dash-strip-bg，新增 .dashboard-strip.glass-card:hover 覆盖全局 glass-card 与 html.no-glass 的浅色 hover 背景，浅色主题下悬浮保持深蓝底，手机端点击同样不再发白。
+- 基金列表支持复制：桌面端放开文本选中（user-select 仅对触屏生效），长按菜单在桌面改为右键触发，菜单新增“复制该行”，表格表头与卡片工具栏新增“复制列表”。复制内容为 TSV（直接粘贴进 Excel），遵循隐私开关脱敏。新增 shared/utils/clipboard-text.ts 与 tests/clipboard-text.test.ts。
 
 - 增加腾讯同日净值核对、场内 ETF 单只延时主力净流入、独立行业涨跌榜和整榜回退。Stock SDK 2.5.0 按需加载。
 

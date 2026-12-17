@@ -34,6 +34,12 @@
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      <!-- 复制整表（TSV，可直接粘贴进 Excel） -->
+      <button class="hdr-btn" title="复制列表" @click="copyAllRows">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
+        </svg>
+      </button>
       <button class="hdr-btn manage-btn" @click="goManage">操作</button>
       <!-- 隐私眼睛 -->
       <PrivacyPopover v-model:visible="privacyPopoverVisible" />
@@ -86,6 +92,12 @@
                         <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
                       </svg>
                     </button>
+                    <!-- 复制整表（TSV，可直接粘贴进 Excel） -->
+                    <button class="hdr-btn" title="复制列表" @click="copyAllRows">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
+                      </svg>
+                    </button>
                     <!-- 隐私眼睛 -->
                     <PrivacyPopover v-model:visible="privacyPopoverVisible" />
                   </div>
@@ -108,11 +120,8 @@
                 @touchstart.passive="onTouchStart($event, row.fundCode)"
                 @touchmove.passive="onTouchMove($event)"
                 @touchend="onTouchEnd($event)"
-                @mousedown="onMouseDown($event, row.fundCode)"
-                @mousemove="onMouseMove($event)"
-                @mouseup="onMouseUp()"
                 @mouseleave="cancelLongPress()"
-                @contextmenu.prevent="onContextMenu"
+                @contextmenu.prevent="onRowContextMenu($event, row.fundCode)"
               >
                 <!-- ctrl 列：基金名称 + (持仓金额 估值日期) + [已更新 盘中涨跌] -->
                 <td class="col-ctrl fund-ctrl-cell sticky-col">
@@ -212,7 +221,7 @@
       <div v-if="viewMode === 'card'" class="card-view">
         <!-- 卡片视图工具栏已移至 list-body 外层，固定不随滚动隐藏 -->
 
-        <div v-for="row in sortedRows" :key="row.fundCode" :data-fund-row="row.fundCode" class="fund-card" :class="{ 'longpress-active': popup.visible && popup.fundCode === row.fundCode }" @click="handleCardClick(row.fundCode)" @mouseenter="preloadFundDetail('full')" @touchstart.passive="onTouchStart($event, row.fundCode)" @touchmove.passive="onTouchMove($event)" @touchend="onTouchEnd($event)" @mousedown="onMouseDown($event, row.fundCode)" @mousemove="onMouseMove($event)" @mouseup="onMouseUp()" @mouseleave="cancelLongPress()" @contextmenu.prevent="onContextMenu">
+        <div v-for="row in sortedRows" :key="row.fundCode" :data-fund-row="row.fundCode" class="fund-card" :class="{ 'longpress-active': popup.visible && popup.fundCode === row.fundCode }" @click="handleCardClick(row.fundCode)" @mouseenter="preloadFundDetail('full')" @touchstart.passive="onTouchStart($event, row.fundCode)" @touchmove.passive="onTouchMove($event)" @touchend="onTouchEnd($event)" @mouseleave="cancelLongPress()" @contextmenu.prevent="onRowContextMenu($event, row.fundCode)">
           <div class="card-top">
             <div class="card-identity">
               <span class="card-name-wrap">
@@ -290,6 +299,12 @@
       <div v-if="popup.visible" class="longpress-halo" :style="haloStyle"></div>
       <div v-if="popup.visible" class="longpress-popup" :class="{ 'popup-above': popup.placement === 'above' }" :style="{ left: popup.x + 'px', top: popup.y + 'px' }">
         <span class="popup-arrow" :style="{ left: popup.arrowX + 'px', marginLeft: '0' }"></span>
+        <button class="popup-btn popup-copy" @click.stop="handlePopupCopy">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
+          </svg>
+          <span>复制该行</span>
+        </button>
         <button class="popup-btn popup-edit" @click.stop="handlePopupEdit">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
@@ -339,6 +354,8 @@ import type { ViewMode, SortField, SortDirection } from '@/modules/fund/fund-typ
 import { STORAGE_KEYS } from '@/config/constants'
 import { formatProfitCompact, formatCompactMoney } from '@/shared/utils/money-format'
 import { preloadFundDetail } from '@/modules/fund/prefetch-fund-detail'
+import { ElMessage } from 'element-plus/es/components/message/index'
+import { copyText, fundRowToTsv, fundRowsToTsv } from '@/shared/utils/clipboard-text'
 
 import PortfolioEmpty from './portfolio-empty.vue'
 
@@ -523,7 +540,7 @@ function startLongPress(fundCode: string, x: number, y: number): void {
   longPressTimer = setTimeout(() => {
     longPressTriggered.value = true
     window.getSelection()?.removeAllRanges()
-    showPopup(fundCode)
+    openPopupAt(fundCode)
   }, LONG_PRESS_DURATION)
 }
 
@@ -539,7 +556,7 @@ function clearLongPressTimer(): void {
   if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null }
 }
 
-function showPopup(fundCode: string): void {
+function openPopupAt(fundCode: string, anchor?: { x: number; y: number }): void {
   const rowEl = document.querySelector<HTMLElement>(`[data-fund-row="${fundCode}"]`)
   const row = rowEl?.getBoundingClientRect()
   const vw = window.innerWidth
@@ -554,9 +571,10 @@ function showPopup(fundCode: string): void {
     }
   }
 
-  const anchorCenterX = row ? row.left + row.width / 2 : vw / 2
-  const rowTop = row ? row.top : 0
-  const rowBottom = row ? row.bottom : vh / 2
+  // 右键触发时以鼠标位置为锚点，长按触发时以整行中心为锚点
+  const anchorCenterX = anchor ? anchor.x : (row ? row.left + row.width / 2 : vw / 2)
+  const rowTop = anchor ? anchor.y : (row ? row.top : 0)
+  const rowBottom = anchor ? anchor.y : (row ? row.bottom : vh / 2)
 
   let x = anchorCenterX - POPUP_WIDTH / 2
   x = Math.max(EDGE_MARGIN, Math.min(x, vw - POPUP_WIDTH - EDGE_MARGIN))
@@ -590,6 +608,13 @@ function hidePopup(): void {
   suppressClickClose.value = false
 }
 
+/** 弹窗里的复制：先关弹窗再写剪贴板，避免浮层遮挡提示 */
+function handlePopupCopy(): void {
+  const code = popup.value.fundCode
+  hidePopup()
+  void copyRow(code)
+}
+
 function handlePopupEdit(): void {
   const code = popup.value.fundCode
   hidePopup()
@@ -621,13 +646,27 @@ function onTouchMove(e: TouchEvent): void {
 }
 function onTouchEnd(_e: TouchEvent): void { cancelLongPress() }
 
-function onMouseDown(e: MouseEvent, fundCode: string): void {
-  if (e.button !== 0) return
-  startLongPress(fundCode, e.clientX, e.clientY)
+/** 桌面右键菜单：替代长按触发，避免长按清选区导致鼠标无法框选复制 */
+function onRowContextMenu(e: MouseEvent, fundCode: string): void {
+  openPopupAt(fundCode, { x: e.clientX, y: e.clientY })
 }
-function onMouseMove(e: MouseEvent): void { checkLongPressMove(e.clientX, e.clientY) }
-function onMouseUp(): void { cancelLongPress() }
-function onContextMenu(_e: MouseEvent): void { /* prevent handled in template */ }
+
+/** 复制单行（隐私项按设置脱敏） */
+async function copyRow(fundCode: string): Promise<void> {
+  const row = props.sortedRows.find(r => r.fundCode === fundCode)
+  if (!row) return
+  const ok = await copyText(fundRowToTsv(row, p.value))
+  if (ok) ElMessage.success('已复制该行')
+  else ElMessage.warning('复制失败，请手动选择文本后复制')
+}
+
+/** 复制整个列表（含表头，TSV 可直接粘贴进 Excel） */
+async function copyAllRows(): Promise<void> {
+  if (!props.sortedRows.length) { ElMessage.warning('列表为空，暂无可复制内容'); return }
+  const ok = await copyText(fundRowsToTsv(props.sortedRows, p.value))
+  if (ok) ElMessage.success(`已复制 ${props.sortedRows.length} 条`)
+  else ElMessage.warning('复制失败，请手动选择文本后复制')
+}
 
 function onDocumentClick(_e: MouseEvent): void {
   // 桌面端长按弹窗显示后，鼠标释放产生的 tail click 会先到达这里（capture 阶段）。
@@ -769,13 +808,13 @@ onUnmounted(() => {
 
 .fund-row { cursor: pointer; transition: background var(--transition-fast); }
 .fund-row:hover td { background: var(--bg-card-hover) !important; }
-/* 常驻禁用文本选择 + 系统长按 callout 菜单（copy/查询）：
-   旧实现仅在 .longpress-active（弹窗已弹出后）才禁用，但浏览器默认的长按文本选择
-   在 600ms 计时器触发前就已抢先弹出系统菜单，passive touchstart 无法 preventDefault 拦不住。
-   改为行级常驻禁用，让浏览器根本不进入「选中文本」状态，从源头杜绝 copy/查询菜单。 */
-.fund-row,
-.fund-row td { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.fund-row.longpress-active { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* 仅触屏禁用文本选择：长按要弹自定义菜单，而浏览器默认的长按选文本会抢先弹出
+   系统 copy/查询菜单。桌面端保留可选中，方便鼠标框选复制；右键菜单由 @contextmenu 提供。 */
+@media (hover: none), (max-width: 1023px) {
+  .fund-row,
+  .fund-row td,
+  .fund-row.longpress-active { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+}
 
 /* ctrl 列表头内控件行 */
 .ctrl-header {
@@ -1070,9 +1109,11 @@ onUnmounted(() => {
 }
 .fund-card:hover { border-color: rgba(99,102,241,0.3); box-shadow: 0 4px 20px rgba(99,102,241,0.08); }
 .fund-card:hover::before { opacity: 1; }
-/* 常驻禁用文本选择 + 系统长按 callout（同 .fund-row，卡片视图同源问题） */
-.fund-card { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.fund-card.longpress-active { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* 卡片视图与表格同规则：仅触屏禁用选中，桌面可框选复制（右键菜单同源） */
+@media (hover: none), (max-width: 1023px) {
+  .fund-card,
+  .fund-card.longpress-active { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+}
 
 .card-top { display: flex; align-items: center; gap: var(--spacing-sm); }
 .card-identity { display: flex; align-items: center; flex: 1; min-width: 0; }
