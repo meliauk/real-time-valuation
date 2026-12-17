@@ -101,6 +101,8 @@ npm --prefix server start
 | `REDIS_ENABLED`、`REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` | 默认关闭，启用时设为 `true`，默认连接本机 6379。跨服务器部署时用 `REDIS_HOST` 填对端地址。生产启用时必须配置密码 |
 | `HOT_FUNDS`、`REFRESH_SECONDS` | 默认不预热。最多 100 个逗号分隔的六位代码。刷新默认 120 秒，范围 60–86400 秒 |
 
+生产 API 为 `https://fund-api.v0710.top`，Nginx 只对外暴露 `/api/v1/` 与 `/health`，证书由 Let's Encrypt 自动续期。前端 Pages 构建通过 `VITE_NAV_API_URL` 指向该地址，跨域来源固定为 `https://fund.v0710.top`。
+
 [API 工作流](.github/workflows/deploy-server.yml) 面向 `fund-api.v0710.top`，默认关闭部署。准备好 Nginx、systemd 和独立部署账号后，在 `fund-api` 环境配置变量 `SERVER_HOST`、`SERVER_PORT`、`SERVER_USER` 和 Secrets `SERVER_SSH_KEY`、`SERVER_KNOWN_HOSTS`，最后将仓库变量 `API_DEPLOY_ENABLED` 设为 `true`。生产运行参数放在服务器 `/etc/fund-api.env`。不要将运行密钥写入前端、仓库或构建日志。详见[部署与回退](docs/TECHNICAL.md#linux-与发布)。
 
 ## 目录结构

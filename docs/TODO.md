@@ -22,11 +22,12 @@
 
 ## 已完成部署
 
-- [x] 独立 API 部署至 129.225.186.19 的 /apps/fund-api，Node 22 + systemd 托管，Nginx 用 80 端口反代 /api/v1/ 与 /health，当前 DATA_MODE=disabled。
+- [x] 独立 API 部署至 129.225.186.19 的 /apps/fund-api，Node 22 + systemd 托管，Nginx 反代 /api/v1/ 与 /health，已切 DATA_MODE=supabase。
 - [x] Redis 改为分机接入 129.225.162.211（新增 REDIS_HOST），保留密码校验。
 - [x] Supabase 已完成建表并切换 DATA_MODE=supabase：fund_nav_public、fund_nav_latest、nav_revisions、account_snapshots 及 import_nav、save_snapshot 均已就位，服务端使用 sb_secret_ 密钥。
 - [x] GitHub Pages 仓库变量 VITE_SUPABASE_PUBLISHABLE_KEY 已配置，前端云同步可用（项目开启 mailer_autoconfirm，注册无需邮件确认）。
-- [ ] 域名与 HTTPS 接入后再启用前端净值比对。当前 API 为 http，Pages 为 https，直接切换会被浏览器按混合内容拦截。
+- [x] 后端域名 `fund-api.v0710.top` 已改指 129.225.186.19，Let's Encrypt 证书签发完成，Nginx 同时监听 80/443，certbot 定时续期与 reload 钩子已就绪。
+- [ ] 前端净值比对开关待数据入库后再打开：VITE_NAV_API_URL 已指向 https://fund-api.v0710.top，仓库变量 VITE_NAV_MODE 仍为默认 off，避免对空表发起无效请求。
 - [ ] 采集进程仍缺授权接口地址与令牌，COLLECT_ENABLED 保持关闭；在入库数据前单只基金接口返回 404 missing。
 - [x] 发信通道已切到 QQ 邮箱（smtp.qq.com:465，发件人「基攻宝」），原 163 授权码实测已失效；注册仍保持 mailer_autoconfirm=true，找回密码走真实发信。
 - [ ] 如需更高安全性，可改为注册强制邮箱验证；改后未验证邮箱无法登录，需前端提示同步调整。

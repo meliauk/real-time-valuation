@@ -6,6 +6,7 @@
 - 已在 Oracle 云主机 129.225.186.19 的 /apps/fund-api 完成 Node 22 与 systemd 部署，Nginx 仅暴露 80 端口反代 /api/v1/ 与 /health，数据模式先以 disabled 启动；Redis 复用 129.225.162.211 并启用密码。
 - Supabase 项目 mkrwnqvpdhnlixbtbikk 已执行 user-sync.sql、fund-nav.sql、nav-ingestion.sql，服务端切换 DATA_MODE=supabase；前端 Pages 仓库变量 VITE_SUPABASE_PUBLISHABLE_KEY 已配置。
 - 认证发信改用 QQ 邮箱 SMTP（smtp.qq.com:465），原 163 授权码失效；注册仍为自动确认，找回密码走自定义 SMTP。
+- 后端域名 fund-api.v0710.top 指向 129.225.186.19 并启用 Let's Encrypt HTTPS，前端构建的 VITE_NAV_API_URL 统一改为 https://fund-api.v0710.top。
 
 - 增加腾讯同日净值核对、场内 ETF 单只延时主力净流入、独立行业涨跌榜和整榜回退。Stock SDK 2.5.0 按需加载。
 

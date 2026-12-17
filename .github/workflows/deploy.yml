@@ -33,7 +33,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://mkrwnqvpdhnlixbtbikk.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          VITE_NAV_API_URL: https://oci.v0710.top
+          VITE_NAV_API_URL: https://fund-api.v0710.top
           VITE_NAV_MODE: ${{ vars.VITE_NAV_MODE || 'off' }}
           VITE_NAV_CODES: ${{ vars.VITE_NAV_CODES || '*' }}
         run: |
