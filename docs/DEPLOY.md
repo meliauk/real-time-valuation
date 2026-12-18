@@ -290,7 +290,7 @@ ln -sfn /apps/fund-web/releases/manual-<上一步时间戳> /apps/fund-web/curre
 1. 在 `server/` 执行 `npm ci`、`npm test`、`bash -n ../deploy/activate.sh`
 2. 打包 `dist`、`package.json`、`package-lock.json` 为 `fund-api.tgz`
 3. scp 上传到 `/apps/fund-api/<run id>.tgz`
-4. ssh 执行 [activate.sh](../deploy/activate.sh)：解包、`npm ci --omit=dev`、切换 `current`、重启服务，15 次探活失败则切回上一版本
+4. ssh 执行 [activate.sh](../deploy/activate.sh)：解包、`npm ci --omit=dev`、切换 `current`、重启服务，15 次探活失败则切回上一版本；成功后按时间只保留最近 5 个发布目录（`current` 指向的目录永不删除）
 
 [deploy-server.yml](../.github/workflows/deploy-server.yml) 已改为只做检查（安装、测试、打包脚本语法），不再部署，避免与 `deploy-api` 重复执行。
 
