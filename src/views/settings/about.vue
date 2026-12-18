@@ -11,14 +11,16 @@
           <span class="about-value">天天基金 · 东方财富 · 新浪财经 · 腾讯</span>
         </div>
         <div class="about-row">
-          <span>GitHub 源码</span>
-          <a class="about-value about-link" href="https://github.com/meliauk/real-time-valuation" target="_blank" rel="noopener noreferrer">
-            https://github.com/L-newbie/real-time-valuation
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M7 17L17 7" />
-              <path d="M7 7h10v10" />
-            </svg>
-          </a>
+          <span>作者</span>
+          <span class="about-value">雪糕巧克力</span>
+        </div>
+        <div class="about-row">
+          <span>微信</span>
+          <span class="about-value">MMPaaaa</span>
+        </div>
+        <div class="about-row">
+          <span>QQ</span>
+          <span class="about-value">2050782802</span>
         </div>
       </div>
     </SettingsSection>
@@ -60,15 +62,6 @@ import SettingsSection from '@/views/settings/settings-section.vue'
   text-align: right;
   flex-shrink: 0;
 }
-.about-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-muted);
-  text-decoration: none;
-  transition: color var(--transition-fast);
-}
-.about-link:hover { color: var(--text-primary); }
 
 /* 免责声明 */
 .about-disclaimer {
@@ -87,5 +80,4 @@ import SettingsSection from '@/views/settings/settings-section.vue'
 .about-row { gap: 16px; align-items: baseline; }
 .about-row > :first-child { flex: none; }
 .about-row .about-value { min-width: 0; flex-shrink: 1; overflow-wrap: anywhere; }
-.about-link svg { flex: none; }
 </style>
