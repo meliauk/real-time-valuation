@@ -8,6 +8,28 @@
 
 ---
 
+## 日常检查
+
+直接双击项目根目录的「检查线上同步.cmd」，或运行 `npm run sync:status`。只需要 Python 3，不读取 .private。脚本检查主站版本、跨域预检、公开健康信息和未登录请求的 401 响应。退出码 0 表示服务正常，1 表示有处理中的任务，2 表示未通过或未能完成检查。具体处理见[日常使用说明](日常使用说明.txt)。
+
+`npm run sync:check` 是发版前检查，需要 SSH 和 Supabase 管理权限。日常检查无需此命令。当前发布脚本会保留旧发布目录、静态资源、归档和配置备份，定期检查两台机器的剩余磁盘空间。清理前先核对 current 软链接和要保留的回滚版本。
+
+## 已有生产环境启用账号队列
+
+在已配置本机私有文件且能直连两台主机 SSH 的 Windows 终端执行 `npm run sync:deploy`。该命令会校验 SSH 主机密钥、Supabase 项目、Redis 与 API，运行测试、构建、扫描私密数据，并仅上传前端 dist 和后端产物。生产配置备份在 /etc/fund-sync-backup-<发布编号>/。脚本会重启 API 并重载 Nginx，验证队列轮询、未登录同步请求返回 401 及站点版本号。变更阶段检查失败会尝试恢复原有软链接与配置，数据库函数保留。不会调整 Redis 服务配置或防火墙。执行后核对健康状态及测试账号同步。
+
+本节仅适用于已发布的应用。不要重新执行初始化命令或用空文件替换 /etc/fund-api.env。按 SQL、API、Nginx、前端的顺序发布。
+
+1. 核对 Supabase 项目和已存在的 account_snapshots，执行 [user-sync-queue.sql](../server/sql/user-sync-queue.sql)。如果使用本机私有配置，可先运行 `python -B scripts/production_sync.py check`，再执行 `python -B scripts/production_sync.py sql`。检查命令会核对 SSH known_hosts、API、Redis 和项目，缺失公开密钥时会回填到本地文件。sql 仅在缺少队列函数时安装。
+2. 在 /etc/fund-api.env 保留已有密码及密钥，设置 NODE_ENV=production、DATA_MODE=supabase、SYNC_ENABLED=true、REDIS_ENABLED=true。生产 Supabase 模式下两开关省略时默认启用，明确的 false 优先。生产 Redis 必须配置密码。使用受保护的内网或加密隧道，不将账号快照直接通过明文公网传输。确认 Redis 已配置持久化及 noeviction，按实际可用内存规划容量。
+3. 按第 4.3 节发布 API。后台任务随 fund-api 启动。确认 /health 的 redis 为 ready，sync.enabled、queueEnabled、workerRunning 均为 true。pending 统计尚未完成的任务，retrying 是其中记录过重试的数量。null 表示统计不可用。workerRunning 依据最近 15 秒内的成功轮询，不代表数据库写入已验证。
+4. 在 /etc/nginx/snippets/fund-site.conf 原有 location /api/v1/ 中加入 client_max_body_size 512k，执行 `nginx -t && systemctl reload nginx`。前端自动发布时内置 VITE_SYNC_API_URL=https://fund-api.v0710.top，仍需仓库公开密钥。上线后用测试账号验证同步状态及云端版本递增。
+5. 回退前先停止新任务，确认队列清空。保留账号数据和 RPC。若仅停用 Redis，设置 REDIS_ENABLED=false 并重启 API，写入将直接调用数据库函数。
+
+### 本机私有配置
+
+项目根目录 .private/.env.local 只保留在当前设备，禁止上传或作为前端环境文件使用。Python 依赖为 paramiko、python-dotenv、requests。运行 `npm run dev:local` 启动本地页面，公开密钥不可用时使用游客模式。登录后会通过本地代理向生产同步接口写入真实账号。普通 `npm run dev` 不读取此文件。管理令牌、SSH 密码和 Redis 密码不得设置为 VITE_ 变量。
+
 ## 1. 拓扑
 
 | 角色 | 地址 | 规格 | 说明 |
@@ -200,6 +222,7 @@ location /assets/ {
 }
 
 location /api/v1/ {
+    client_max_body_size 512k;
     proxy_pass http://127.0.0.1:3000;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;
@@ -302,6 +325,7 @@ curl -s http://127.0.0.1:3000/health
 | `API_PORT` | `3000`，仅本机监听 |
 | `FRONTEND_ORIGIN` | `https://fund.v0710.top`，不符合则跨域被拒 |
 | `DATA_MODE` | `supabase`；不可用时可改 `disabled` 让接口返回 503 `DATA_DISABLED` |
+| `SYNC_ENABLED` | `true`，开启账户异步提交 |
 | `REDIS_ENABLED` / `REDIS_HOST` / `REDIS_PORT` | `true` / `129.225.162.211` / `6379` |
 | `REDIS_PASSWORD` | 存放于该文件，不入库、不入文档 |
 | `SUPABASE_URL` | `https://mkrwnqvpdhnlixbtbikk.supabase.co` |
@@ -315,6 +339,7 @@ curl -s http://127.0.0.1:3000/health
 | --- | --- |
 | `VITE_SUPABASE_URL` | 项目 HTTPS 源地址 |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | 仓库变量，`sb_publishable_` 开头 |
+| `VITE_SYNC_API_URL` | `https://fund-api.v0710.top` |
 | `VITE_NAV_API_URL` | `https://fund-api.v0710.top` |
 | `VITE_NAV_MODE` / `VITE_NAV_CODES` | `prefer` / `*` |
 
@@ -331,6 +356,7 @@ curl -s http://127.0.0.1:3000/health
 | 1 | [fund-nav.sql](../server/sql/fund-nav.sql) | `fund_nav_public` 与 `fund_nav_latest` 视图 |
 | 2 | [nav-ingestion.sql](../server/sql/nav-ingestion.sql) | `nav_revisions` 与 `import_nav` 函数 |
 | 3 | [user-sync.sql](../server/sql/user-sync.sql) | `account_snapshots` 与 `save_snapshot` 函数，并撤销旧 `user_configs` 客户端权限 |
+| 4 | [user-sync-queue.sql](../server/sql/user-sync-queue.sql) | 账号快照队列写入 |
 
 数据库连接（直连被墙时用连接池）：
 
@@ -420,7 +446,7 @@ certbot renew --dry-run
 ## 10. 运维要点
 
 - **续期**：`certbot.timer` 已启用，续期后用 `renewal-hooks/deploy/reload-nginx.sh` 自动重载；每季度跑一次 `certbot renew --dry-run` 复核。
-- **磁盘**：前端与后端发布目录各自保留最近 5 个版本，旧包自动清理；`du -sh /apps/*` 定期检查。
+- **磁盘**：不同发布方式保留策略不同，一键发布不自动清理旧版本。`du -sh /apps/*` 定期检查。
 - **内存**：API 进程上限 160 MB（`--max-old-space-size`），整机 952 MB，实测常驻约 24 MB。
 - **密钥轮换**：轮换 Redis 密码需同时改服务器 `redis.conf` 与 `/etc/fund-api.env`；轮换 Supabase 密钥只改 `/etc/fund-api.env` 并重启。
 - **不要**把任何 `sb_secret_`、数据库密码、SSH 私钥写进仓库、文档或构建日志；前端只允许 `sb_publishable_`。
