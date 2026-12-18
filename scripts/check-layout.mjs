@@ -4,12 +4,13 @@ import { preview } from 'vite'
 
 const paths = [...readFileSync('src/router/index.ts', 'utf8').matchAll(/path: '([^']+)'/g)]
   .map(match => match[1].replace(':code', '000001'))
-const { version } = JSON.parse(readFileSync('dist/version.json', 'utf8'))
+const dist = process.env.LAYOUT_DIST || 'dist'
+const { version } = JSON.parse(readFileSync(dist + '/version.json', 'utf8'))
 const browser = await chromium.launch({
   channel: 'chrome', headless: true,
   args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
 })
-const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
+const server = await preview({ configFile: false, build: { outDir: dist }, preview: { host: '127.0.0.1', port: 0 } })
 const origin = server.resolvedUrls.local[0]
 const failures = []
 const selectors = {
@@ -31,7 +32,7 @@ async function inspect(width, height, theme) {
     await page.route('**/*', route => {
       const url = new URL(route.request().url())
       if (url.origin + '/' !== origin || !/^\/[a-zA-Z0-9_./-]*$/.test(url.pathname) || url.pathname.includes('..')) return route.abort()
-      const path = 'dist' + (url.pathname === '/' ? '/index.html' : url.pathname)
+      const path = dist + (url.pathname === '/' ? '/index.html' : url.pathname)
       return route.fulfill({ path }).catch(() => route.abort())
     })
   } else   await page.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort())
