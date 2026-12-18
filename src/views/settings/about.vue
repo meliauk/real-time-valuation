@@ -20,7 +20,7 @@
         </div>
         <div class="about-row">
           <span>QQ</span>
-          <span class="about-value">2050782802</span>
+          <span class="about-value">2050781802</span>
         </div>
       </div>
     </SettingsSection>
