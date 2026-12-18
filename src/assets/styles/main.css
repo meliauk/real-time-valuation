@@ -15,3 +15,49 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* 账户、行情与设置共用的色彩和交互反馈 */
+html:is(.light,.dark,.pure-white),html {
+  --color-primary:#568eff;
+  --color-primary-dark:#2055ce;
+  --color-primary-light:#8db5ff;
+  --accent-gradient:linear-gradient(115deg,#2056d6,#2676ee);
+  --accent-gradient-hover:linear-gradient(115deg,#1546bf,#1967dc);
+  --color-rise:#ff8185;
+  --color-fall:#46d3a2;
+  --text-muted:#97a8c1;
+}
+html.light,html.pure-white {
+  --color-primary:#2059d8;
+  --color-primary-light:#3063d1;
+  --color-rise:#cf3547;
+  --color-fall:#087954;
+  --text-muted:#5c6d86;
+}
+html.light { --bg-base:#f5f7fa; --bg-card:#fff; --bg-surface:#f1f5fa }
+html.dark { --bg-base:#0f172a; --bg-card:#172338 }
+.app-layout :is(input,button,a,[tabindex]):focus-visible {
+  outline:2px solid var(--color-primary);
+  outline-offset:2px;
+}
+.app-layout :is(.font-number,.fund-table,.ibp-list,.sync-value,.metric-value,.hero-value) {
+  font-variant-numeric:tabular-nums lining-nums;
+}
+.app-layout :is(.auth-card,.entry-item,.user-card,.settings-section,.fund-op-card,.modal-content,.column,.fund-card) {
+  border-radius:14px;
+  border:1px solid var(--border-default);
+  box-shadow:0 3px 12px #0e285607;
+  background:var(--bg-card);
+}
+.app-layout :is(.setting-item,.about-row,.sync-row) { gap:12px; line-height:1.55 }
+.app-layout :is(.auth-card,.settings-body,.manage-body,.detail-body) input { border-radius:9px; min-height:40px }
+.app-layout .sync-zone .sync-value { overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.app-layout :is(.auth-card,.settings-body,.manage-body,.detail-body,.mine-body) button {
+  transition:background-color .16s,border-color .16s,color .16s;
+}
+@media (hover:hover) {
+  .app-layout :is(.entry-item,.fund-card,.ibp-row):hover { background:var(--bg-card-hover); border-color:var(--border-hover) }
+}
+@media (prefers-reduced-motion:reduce) {
+  .app-layout *, .app-layout *::before,.app-layout *::after { animation-duration:.01ms!important; transition-duration:.01ms!important }
+}

@@ -56,6 +56,11 @@
 </template>
 
 <script setup lang="ts">
+import { resumeSync } from '@/modules/sync/sync-outbox'
+import { onScopeDispose } from 'vue'
+resumeSync()
+window.addEventListener('online', resumeSync)
+onScopeDispose(() => window.removeEventListener('online', resumeSync))
 import { useBreakpoint } from '@/composables/use-breakpoint'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

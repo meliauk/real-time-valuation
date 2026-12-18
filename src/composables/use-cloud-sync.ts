@@ -1,3 +1,4 @@
+import { resetOutbox, resumeSync } from '@/modules/sync/sync-outbox'
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { useAuthStore } from '@/modules/auth/auth-store'
@@ -33,6 +34,7 @@ export function useCloudSync() {
       // 用户已做选择（无论加载与否），标记已询问，本次登录会话内不再弹（登出后清空重问）
       if (!ok) {
         markSyncAsked(name)
+        resumeSync()
         return
       }
 
@@ -44,11 +46,13 @@ export function useCloudSync() {
       if (!res.data) {
         acceptVersion(0)
         markSyncAsked(name)
-        ElMessage.info('云端暂无数据，请先在 PC 首页「一键同步」')
+        resumeSync()
+        ElMessage.info('云端暂无数据，修改基金后将自动同步')
         return
       }
       useHoldingStore().flushAllPersist()
       restoreFundData(res.data)
+      resetOutbox()
       acceptVersion(res.version!)
       markSyncAsked(name)
       ElMessage.success('云端数据已加载，正在刷新...')

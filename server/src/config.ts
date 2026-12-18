@@ -25,8 +25,10 @@ export function config(env: NodeJS.ProcessEnv) {
   if (!/^[A-Za-z0-9.:-]{1,253}$/.test(redisHost)) throw Error('Invalid REDIS_HOST')
   const hot = [...new Set((env.HOT_FUNDS || '').split(',').map(s => s.trim()).filter(Boolean))]
   if (hot.length > 100 || hot.some(c => !/^\d{6}$/.test(c))) throw Error('Invalid HOT_FUNDS')
+  const sync = env.SYNC_ENABLED === 'true'
+  if (sync && mode !== 'supabase') throw Error('Sync requires Supabase mode')
   return {
-    production, mode, origin, url, key, hot, redis,
+    sync, production, mode, origin, url, key, hot, redis,
     port: integer('API_PORT', 3000), redisPort: integer('REDIS_PORT', 6379), redisHost,
     password: env.REDIS_PASSWORD, interval: integer('REFRESH_SECONDS', 120, 60, 86400) * 1000,
   }

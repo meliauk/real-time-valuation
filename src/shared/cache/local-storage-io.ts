@@ -34,12 +34,21 @@ export function loadJSON<T>(key: string, fallback: T): T {
 }
 
 /** 安全 JSON.stringify 并写入：失败静默 */
-export function saveJSON(key: string, value: unknown): void {
+export function saveJSON(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(scopedKey(key), JSON.stringify(value))
+    failedWrites.delete(key)
+    return true
   } catch {
-    // 配额超限或隐私模式，静默
+    failedWrites.add(key)
+    return false
   }
+}
+
+const failedWrites = new Set<string>()
+export function hasFailedWrite(keys: Iterable<string>) {
+  for (const key of keys) if (failedWrites.has(key)) return true
+  return false
 }
 
 /** 安全删除：失败静默 */

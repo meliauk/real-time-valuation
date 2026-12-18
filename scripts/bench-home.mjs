@@ -12,8 +12,16 @@ const server = await preview({ configFile: false, preview: { host: '127.0.0.1', 
 const origin = server.resolvedUrls.local[0]
 try {
   console.log('Chrome', browser.version())
-  for (let i = 0; i < 3; i++) {
+  for (const [i,count] of (process.env.SIZES || '30,30,30').split(',').map(Number).entries()) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  if (process.env.OFFLINE_DIST) {
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url())
+      if (url.origin + '/' !== origin || !/^\/[a-zA-Z0-9_./-]*$/.test(url.pathname) || url.pathname.includes('..')) return route.abort()
+      const path = 'dist' + (url.pathname === '/' ? '/index.html' : url.pathname)
+      return route.fulfill({ path }).catch(() => route.abort())
+    })
+  }
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
     const cdp = await page.context().newCDPSession(page)
@@ -21,8 +29,8 @@ try {
     await cdp.send('Network.emulateNetworkConditions', {
       offline: false, latency: 40, downloadThroughput: 1250000, uploadThroughput: 500000,
     })
-    await page.addInitScript(version => {
-      const codes = Array.from({ length: 30 }, (_, i) => String(i + 1).padStart(6, '0'))
+    await page.addInitScript(({ version, count }) => {
+      const codes = Array.from({ length: count }, (_, i) => String(i + 1).padStart(6, '0'))
       localStorage.jgb_fund_codes = JSON.stringify(codes)
       localStorage.jgb_fund_names = JSON.stringify(Object.fromEntries(codes.map(c => [c, '测试基金' + c])))
       localStorage.jgb_startup_notice_shown = version
@@ -32,12 +40,12 @@ try {
         window.lcpElement = entry.element?.className
       }).observe({ type: 'largest-contentful-paint', buffered: true })
       new MutationObserver((_, obs) => {
-        if (document.querySelectorAll('[data-fund-row]').length >= 30) {
+        if (document.querySelectorAll('[data-fund-row]').length >= Math.min(count, 48)) {
           window.listReady = performance.now()
           obs.disconnect()
         }
       }).observe(document, { childList: true, subtree: true })
-    }, version)
+    }, { version, count })
     for (const mode of ['cold', 'reload']) {
       if (mode === 'cold') await page.goto(origin + '#/pc', { waitUntil: 'domcontentloaded' })
       else await page.reload({ waitUntil: 'domcontentloaded' })
@@ -51,10 +59,22 @@ try {
           chart: assets.some(r => r.name.includes('/echarts-')),
         }
       })
-      console.log(mode, JSON.stringify(metrics))
+      console.log(count, mode, JSON.stringify(metrics))
+      if (count > 80) {
+        const start = Date.now()
+        await page.waitForFunction(count => {
+          const list = document.querySelector('.list-body')
+          list.scrollTop = list.scrollHeight
+          return document.querySelectorAll('[data-fund-row]').length === count
+        }, count, { timeout: 10000 })
+        const last = page.locator('[data-fund-row]').last()
+        await last.scrollIntoViewIfNeeded()
+        if (!await last.isVisible()) throw Error('Last row unavailable')
+        console.log('All rows reachable', count, Date.now() - start, 'ms')
+      }
       if (errors.length) throw Error(errors.join('\n'))
     }
-    if (i === 2) {
+    if (i === 2 && !process.env.SIZES) {
       page.setDefaultTimeout(5000)
       await page.locator('[data-fund-row]').first().click()
       await page.locator('.fund-detail-pane').filter({ hasText: '测试基金000001' }).first().waitFor()

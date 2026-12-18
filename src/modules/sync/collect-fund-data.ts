@@ -6,7 +6,7 @@
  */
 
 import { STORAGE_KEYS } from '@/config/constants'
-import { loadJSON, loadString, scopedKey } from '@/shared/cache/local-storage-io'
+import { loadJSON, loadString, scopedKey, hasFailedWrite } from '@/shared/cache/local-storage-io'
 
 /** 需要收集的 JSON 型缓存键（用 loadJSON 解析，值为 null 表示不存在则跳过） */
 const JSON_KEYS = [
@@ -42,11 +42,15 @@ function deviceId(): string {
     : ''
 }
 
-/**
- * 收集所有基金相关缓存为一个大 JSON。
- * @returns 以 STORAGE_KEYS 值为键的对象 + 顶层 _syncMeta 元信息
- */
-export function collectFundData(): Record<string, unknown> {
+// 自动同步只读账号数据，完整本地备份仍包含行情缓存。
+export const durable = new Set<string>([
+  STORAGE_KEYS.FUND_CODES, STORAGE_KEYS.FUND_NAMES, STORAGE_KEYS.HOLDINGS,
+  STORAGE_KEYS.HOLDING_ACTIONS, STORAGE_KEYS.PENDING_ACTIONS, STORAGE_KEYS.TASKS,
+  STORAGE_KEYS.HOLDINGS_VERSION,
+])
+
+export function collectFundData(compact = false): Record<string, unknown> {
+  if (compact && hasFailedWrite(durable)) throw Error('本地存储异常')
   const payload: Record<string, unknown> = {
     _syncMeta: {
       at: new Date().toISOString(),
@@ -54,10 +58,17 @@ export function collectFundData(): Record<string, unknown> {
     },
   }
   for (const key of JSON_KEYS) {
-    const v = loadJSON<unknown>(key, null)
+    if (compact && !durable.has(key)) continue
+    const v = compact ? JSON.parse(localStorage.getItem(scopedKey(key)) ?? 'null') : loadJSON<unknown>(key, null)
+    if (compact && v !== null) {
+      if (key === STORAGE_KEYS.FUND_NAMES) {
+        if (typeof v !== 'object' || Array.isArray(v)) throw Error('基金名称数据异常')
+      } else if (!Array.isArray(v)) throw Error('基金快照数据异常')
+    }
     if (v !== null) payload[key] = v
   }
   for (const key of STRING_KEYS) {
+    if (compact && !durable.has(key)) continue
     const v = loadString(key)
     if (v !== null) payload[key] = v
   }

@@ -10,6 +10,7 @@
   - `MODIFICATION_PLAN.md` — 修改计划（实时计划文件，持续更新）
   - `TECHNICAL.md` — 技术文档（实时文档：架构、关键机制原理、设计决策）
   - `DATA_FLOW.md` — 流程数据流转文档（实时文档：运行时数据链路）
+  - `DEPLOY.md` — 部署文档（实时文档：拓扑、初始化、发布回滚、环境变量、故障排查）
   - `design-contract.md` — UI 设计契约（实时文档：设计基准，当前 `index.html` 原型风格）
   - `AUDIT/` — 审计报告文件夹（按版本归档）
   - `CODE_WIKI/` — 代码 Wiki 文件夹（按版本归档）

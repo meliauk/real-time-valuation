@@ -2,11 +2,11 @@
   <!-- 基金列表 - 表格视图 / 卡片视图 双模式 -->
   <div class="fund-list-container" :class="{ 'pc-mode': pcMode }">
 
-    <!-- 卡片视图工具栏（视图切换 + 操作）——位于滚动区之外，固定不随滚动隐藏，避开 sticky 交互 bug -->
-    <div v-if="viewMode === 'card' && !pcMode" class="card-toolbar">
-      <button class="hdr-btn" @click="toggleViewMode" title="切换表格视图">
-        <el-icon><List /></el-icon>
-        <span style="font-size:11px; margin-left:4px">表格</span>
+    <!-- 移动端工具栏（视图切换 + 操作）——位于滚动区之外，固定不随滚动隐藏，避开 sticky 交互 bug -->
+    <div v-if="!pcMode && sortedRows.length" class="card-toolbar">
+      <button class="hdr-btn" @click="toggleViewMode" :title="viewMode === 'table' ? '切换卡片视图' : '切换表格视图'">
+        <el-icon><Grid v-if="viewMode === 'table'" /><List v-else /></el-icon>
+        <span>{{ viewMode === 'table' ? '卡片' : '表格' }}</span>
       </button>
       <el-dropdown trigger="click" placement="bottom-start" popper-class="sort-popper" @command="handleSortCommand">
         <button class="hdr-btn sort-btn" title="排序">
@@ -46,7 +46,7 @@
     </div>
 
     <!-- 列表内容区（可滚动） -->
-    <div class="list-body">
+    <div class="list-body" @scroll.passive="onListScroll">
 
       <!-- 表格视图 -->
       <div v-if="sortedRows.length && viewMode === 'table'" class="table-view animate-fade-in">
@@ -56,14 +56,9 @@
               <tr>
                 <!-- ctrl 列表头：视图切换 + 排序下拉 + 操作 -->
                 <th class="col-ctrl sticky-col-header">
-                  <div class="ctrl-header">
-                    <span v-if="pcMode" class="column-name">基金名称</span>
-                    <!-- 卡片/表格切换（PC端隐藏） -->
-                    <button v-if="!pcMode" class="hdr-btn" @click="toggleViewMode" :title="viewMode === 'table' ? '切换卡片视图' : '切换表格视图'">
-                      <el-icon v-if="viewMode === 'table'"><Grid /></el-icon>
-                      <el-icon v-else><List /></el-icon>
-                    </button>
-                    <!-- 排序下拉 -->
+                  <span v-if="!pcMode">基金名称</span>
+                  <div v-else class="ctrl-header">
+                    <span class="column-name">基金名称</span>
                     <el-dropdown trigger="click" placement="bottom-start" popper-class="sort-popper" @command="handleSortCommand">
                       <button class="hdr-btn" title="排序">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -86,12 +81,6 @@
                         </el-dropdown-menu>
                       </template>
                     </el-dropdown>
-                    <!-- 操作跳转（PC端隐藏，功能由右面板替代） -->
-                    <button v-if="!pcMode" class="hdr-btn manage-btn" @click="goManage" title="基金管理">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
-                      </svg>
-                    </button>
                     <!-- 复制整表（TSV，可直接粘贴进 Excel） -->
                     <button class="hdr-btn" title="复制列表" @click="copyAllRows">
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -110,7 +99,7 @@
             </thead>
             <tbody>
               <tr
-                v-for="row in sortedRows"
+                v-for="row in visibleRows"
                 :key="row.fundCode"
                 :data-fund-row="row.fundCode"
                 class="fund-row"
@@ -221,7 +210,7 @@
       <div v-if="viewMode === 'card'" class="card-view">
         <!-- 卡片视图工具栏已移至 list-body 外层，固定不随滚动隐藏 -->
 
-        <div v-for="row in sortedRows" :key="row.fundCode" :data-fund-row="row.fundCode" class="fund-card" :class="{ 'longpress-active': popup.visible && popup.fundCode === row.fundCode }" @click="handleCardClick(row.fundCode)" @mouseenter="preloadFundDetail('full')" @touchstart.passive="onTouchStart($event, row.fundCode)" @touchmove.passive="onTouchMove($event)" @touchend="onTouchEnd($event)" @mouseleave="cancelLongPress()" @contextmenu.prevent="onRowContextMenu($event, row.fundCode)">
+        <div v-for="row in visibleRows" :key="row.fundCode" :data-fund-row="row.fundCode" class="fund-card" :class="{ 'longpress-active': popup.visible && popup.fundCode === row.fundCode }" @click="handleCardClick(row.fundCode)" @mouseenter="preloadFundDetail('full')" @touchstart.passive="onTouchStart($event, row.fundCode)" @touchmove.passive="onTouchMove($event)" @touchend="onTouchEnd($event)" @mouseleave="cancelLongPress()" @contextmenu.prevent="onRowContextMenu($event, row.fundCode)">
           <div class="card-top">
             <div class="card-identity">
               <span class="card-name-wrap">
@@ -387,9 +376,20 @@ const privacyPopoverVisible = ref(false)
 const PERIOD_TITLES = ['近1周', '近1月', '近3月', '近6月', '近1年']
 
 /** 按固定标题顺序取每只基金的周期收益，未取到返回 null 供表格显示 -- */
+const renderLimit = ref(48)
+const visibleRows = computed(() => props.sortedRows.length <= 80
+  ? props.sortedRows : props.sortedRows.slice(0, renderLimit.value))
+
+function onListScroll(event: Event) {
+  const el = event.currentTarget as HTMLElement
+  if (renderLimit.value < props.sortedRows.length && el.scrollTop + el.clientHeight + 1200 >= el.scrollHeight) {
+    renderLimit.value += 48
+  }
+}
+
 const periodValues = computed(() => {
   const map = new Map<string, (number | null)[]>()
-  for (const row of props.sortedRows) {
+  for (const row of visibleRows.value) {
     map.set(row.fundCode, PERIOD_TITLES.map(title =>
       row.periodReturns.find(pr => pr.title === title)?.value ?? null))
   }
@@ -1201,10 +1201,8 @@ onUnmounted(() => {
     table-layout: fixed;
     width: 100%;
   }
-  .col-ctrl        { width: min(130px, 36vw) !important; }
-  .col-todayProfit { width: min(72px,  20vw) !important; }
-  .col-totalProfit { width: min(72px,  20vw) !important; }
-  .col-lastNetValue{ width: min(70px,  20vw) !important; }
+  .fund-table .col-ctrl {width:37%}
+  .fund-table :is(.col-todayProfit,.col-totalProfit,.col-lastNetValue) {width:21%;padding-inline:3px}
 
   .card-view { grid-template-columns: 1fr; }
   .card-metrics { grid-template-columns: 1fr 1fr; }
@@ -1234,6 +1232,27 @@ onUnmounted(() => {
 .rate-source.confirmed { background: var(--bg-surface); color: var(--text-secondary); }
 .card-top .card-identity { flex-direction: column; align-items: flex-start; gap: 4px; }
 .card-identity .card-name-wrap { max-width: 100%; }
+
+.fund-list-container .card-toolbar {
+  margin:0;
+  padding:6px 8px;
+  border-radius:0;
+  gap:6px;
+  justify-content:space-between;
+  box-shadow:none;
+  border-bottom:1px solid var(--border-default);
+}
+.fund-list-container .card-toolbar .hdr-btn,
+.fund-list-container .card-toolbar :deep(.btn-eye) {
+  height:36px;
+  min-width:34px;
+  padding:0 8px;
+  border-radius:8px;
+}
+@media (max-width:380px) {
+  .fund-list-container .card-toolbar .manage-btn {display:none}
+  .fund-list-container .card-toolbar .sort-btn {max-width:112px}
+}
 </style>
 
 <style>

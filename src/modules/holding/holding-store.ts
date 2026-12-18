@@ -1,3 +1,4 @@
+import { markChanged } from '@/modules/sync/sync-outbox'
 // 普通交易日按披露涨幅推进。事件日单独核算现金、费用与份额，详见 settlement.ts。
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
@@ -621,20 +622,15 @@ export const useHoldingStore = defineStore('holding', () => {
     return actions.value.filter(a => a.fundCode === fundCode)
   }
 
-  // ===== 持久化（防抖 + 兜底） =====
-  let persistHoldingsTimer: ReturnType<typeof setTimeout> | null = null
+  // ===== 持久化（本地立即保存，云端合并提交） =====
   function persistHoldings(): void {
-    // 恢复未完成时跳过：避免空 holdings 被防抖定时器写入覆盖盘上真实持仓
+    // 恢复未完成时跳过：避免空持仓覆盖本地记录
     if (!restored) return
-    if (persistHoldingsTimer) clearTimeout(persistHoldingsTimer)
-    persistHoldingsTimer = setTimeout(() => {
-      saveJSON(STORAGE_KEYS.HOLDINGS, holdings.value)
-      persistHoldingsTimer = null
-    }, 2000)
+    immediatePersistHoldings()
   }
   function immediatePersistHoldings(): void {
-    if (persistHoldingsTimer) { clearTimeout(persistHoldingsTimer); persistHoldingsTimer = null }
     saveJSON(STORAGE_KEYS.HOLDINGS, holdings.value)
+    if (restored) markChanged()
   }
   function persistActions(): void {
     if (actions.value.length > 100) actions.value = actions.value.slice(-100)
@@ -642,6 +638,7 @@ export const useHoldingStore = defineStore('holding', () => {
   }
   function persistPendingActions(): void {
     saveJSON(STORAGE_KEYS.PENDING_ACTIONS, pendingActions.value)
+    if (restored) markChanged()
   }
 
   // ===== 恢复 =====
@@ -693,7 +690,6 @@ export const useHoldingStore = defineStore('holding', () => {
     // 恢复未完成时跳过兜底：版本检查刷新风暴可能在此刻打断，空内存一旦落盘即覆盖真实持仓。
     // 宁可丢这一轮兜底（盘上数据仍在），也不让空数组覆盖好数据。
     if (!restored) return
-    if (persistHoldingsTimer) { clearTimeout(persistHoldingsTimer); persistHoldingsTimer = null }
     saveJSON(STORAGE_KEYS.HOLDINGS, holdings.value)
     saveJSON(STORAGE_KEYS.HOLDING_ACTIONS, actions.value)
     saveJSON(STORAGE_KEYS.PENDING_ACTIONS, pendingActions.value)

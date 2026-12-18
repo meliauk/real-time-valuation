@@ -13,7 +13,7 @@ export function connectRedis(cfg: Config) {
   if (!cfg.redis) return
   const client = new Redis({
     host: cfg.redisHost, port: cfg.redisPort, password: cfg.password || undefined,
-    enableOfflineQueue: false, maxRetriesPerRequest: 0, connectTimeout: 1000, commandTimeout: 400,
+    enableAutoPipelining: true, enableOfflineQueue: false, maxRetriesPerRequest: 0, connectTimeout: 1000, commandTimeout: 400,
     retryStrategy: n => Math.min(1000 * n, 30000),
   })
   client.on('error', () => { /* health reports connection state */ })
@@ -67,7 +67,8 @@ export class FundData {
         if (raw) {
           const hit: Entry = JSON.parse(raw)
           if (Number.isSafeInteger(hit.at) && hit.at <= this.clock() && hit.at > (entry?.at ?? 0)
-              && validNav(hit.data, code, hit.at) && (!entry || hit.data.navDate >= entry.data.navDate)) {
+              && validNav(hit.data, code, hit.at) && (!entry || hit.data.navDate > entry.data.navDate ||
+                (hit.data.navDate === entry.data.navDate && Date.parse(hit.data.publishedAt) >= Date.parse(entry.data.publishedAt)))) {
             entry = hit
             this.remember(code, hit)
           }

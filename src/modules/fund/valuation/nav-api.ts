@@ -1,12 +1,59 @@
 import { NAV_API } from '@/config/constants'
 import type { LsjzRealData } from './lsjz-fetch'
 
-async function apiNav(code: string, url: string): Promise<LsjzRealData | null> {
+type Item = { status: string; data?: Record<string, string> }
+type Resolve = (value: LsjzRealData | null) => void
+const waiting = new Map<string, Map<string, Resolve>>()
+const pending = new Map<string, Promise<LsjzRealData | null>>()
+
+function apiNav(code: string, url: string) {
+  const key = url + '/' + code
+  const active = pending.get(key)
+  if (active) return active
+  const task = new Promise<LsjzRealData | null>(resolve => {
+    let batch = waiting.get(url)
+    if (!batch) {
+      batch = new Map()
+      waiting.set(url, batch)
+      setTimeout(() => {
+        waiting.delete(url)
+        const entries = [...batch!]
+        while (entries.length) void requestBatch(url, entries.splice(0, 100))
+      }, 8)
+    }
+    batch.set(code, resolve)
+  }).finally(() => pending.delete(key))
+  pending.set(key, task)
+  return task
+}
+
+async function requestBatch(url: string, entries: [string, Resolve][]) {
+  const codes = entries.map(([code]) => code)
+  const single = codes.length === 1
+  const rows = new Map<string, Item>()
   try {
-    const response = await fetch(url + '/api/v1/funds/' + code, { signal: AbortSignal.timeout(2500) })
-    if (!response.ok) return null
-    const { mode, status, data } = await response.json()
-    if (mode !== 'supabase' || status !== 'ok' || data?.code !== code) return null
+    const response = await fetch(url + '/api/v1/funds/' + (single ? codes[0] : 'batch'), {
+      signal: AbortSignal.timeout(2500),
+      ...(!single && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codes }) }),
+    })
+    if (!response.ok) return
+    const body = await response.json()
+    if (body.mode !== 'supabase') return
+    for (const item of single ? [body] : body.items) {
+      if (item?.data?.code) rows.set(item.data.code, item)
+    }
+  } catch {
+    rows.clear()
+  } finally {
+    for (const [code, resolve] of entries) resolve(parseNav(code, rows.get(code)))
+  }
+}
+
+function parseNav(code: string, item?: Item): LsjzRealData | null {
+  try {
+    if (!item) return null
+    const { status, data } = item
+    if (status !== 'ok' || data?.code !== code) return null
     const { navDate, unitNav, dailyReturn, publishedAt } = data
     const published = Date.parse(publishedAt)
     if (!/^\d{4}-\d\d-\d\d$/.test(navDate) || new Date(navDate).toISOString().slice(0,10) !== navDate
@@ -36,7 +83,7 @@ export async function confirmedNav(code: string, original: Promise<LsjzRealData 
   }
   const next = await candidate
   if (!next || (current && next.jzrq < current.jzrq)) return current
-  next.recentNavs = (current?.recentNavs ?? []).filter(row => row.date < next.jzrq)
-  next.recentNavs.push({ date: next.jzrq, nav: next.dwjz, growth: next.gszzl })
-  return next
+  const recentNavs = (current?.recentNavs ?? []).filter(row => row.date < next.jzrq)
+  recentNavs.push({ date: next.jzrq, nav: next.dwjz, growth: next.gszzl })
+  return { ...next, recentNavs }
 }

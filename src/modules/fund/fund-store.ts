@@ -1,3 +1,4 @@
+import { markChanged } from '@/modules/sync/sync-outbox'
 /**
  * 基金板块 Pinia store
  *
@@ -177,12 +178,20 @@ export const useFundStore = defineStore('fund', () => {
 
   /** 批量添加基金。items 可传 code 字符串或 {code, name} 对象，名称一并写入映射。 */
   function batchAddFunds(items: (string | { code: string; name?: string })[]): number {
-    const valid = items.filter((it): it is { code: string; name?: string } => {
-      const code = typeof it === 'string' ? it : it.code
-      return isValidFundCode(code) && !fundCodes.value.includes(code)
-    })
-    fundCodes.value = [...fundCodes.value, ...valid.map(v => v.code)]
-    for (const v of valid) if (v.name) setFundName(v.code, v.name)
+    const seen = new Set(fundCodes.value)
+    const valid = []
+    const names = { ...fundNameMap.value }
+    for (const item of items) {
+      const code = typeof item === 'string' ? item : item.code
+      if (!isValidFundCode(code) || seen.has(code)) continue
+      seen.add(code)
+      valid.push({ code })
+      if (typeof item !== 'string' && item.name) names[code] = item.name
+    }
+    if (!valid.length) return 0
+    fundCodes.value = [...seen]
+    fundNameMap.value = names
+    saveJSON(STORAGE_KEYS.FUND_NAMES, names)
     persistFundCodes()
     // 批量新增同样立即补齐周期收益
     if (valid.length) void fetchPeriodReturns(valid.map(v => v.code))
@@ -194,6 +203,7 @@ export const useFundStore = defineStore('fund', () => {
     if (!name || fundNameMap.value[code] === name) return
     fundNameMap.value = { ...fundNameMap.value, [code]: name }
     saveJSON(STORAGE_KEYS.FUND_NAMES, fundNameMap.value)
+    if (fundCodes.value.includes(code)) markChanged()
   }
 
   /** 取基金名称（兜底，不含估值接口实时 name）。 */
@@ -229,6 +239,7 @@ export const useFundStore = defineStore('fund', () => {
 
   function persistFundCodes(): void {
     saveJSON(STORAGE_KEYS.FUND_CODES, fundCodes.value)
+    markChanged()
   }
 
   /** 恢复双全局缓存（跨日校验）；

@@ -7,6 +7,7 @@ import { getPreviousTradingDay, fundRules } from '@/modules/fund/valuation/cn-tr
 import { fetchPingzhongTrend } from '@/modules/fund/valuation/pingzhongdata-fetch'
 
 vi.mock('@/modules/fund/valuation/pingzhongdata-fetch', () => ({ fetchPingzhongTrend: vi.fn() }))
+vi.mock('@/modules/sync/sync-outbox', () => ({ markChanged: vi.fn() }))
 vi.mock('@/shared/cache/local-storage-io', () => ({
   loadJSON: vi.fn(), saveJSON: vi.fn(), loadString: vi.fn(), saveString: vi.fn(),
 }))

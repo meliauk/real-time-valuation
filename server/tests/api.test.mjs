@@ -139,3 +139,20 @@ test('scheduler starts one warmup on ready and releases its timer on shutdown', 
   assert.equal(calls, 1)
   await app.close()
 })
+
+test('sync is opt-in and derives account from verified token only', async t => {
+  const request = { method:'POST', url:'/api/v1/sync', payload:{ expected:0, account:'forged', payload:{codes:[]} } }
+  assert.equal((await make(t).inject(request)).statusCode,404)
+  const api = make(t,{DATA_MODE:'supabase',SUPABASE_URL:'https://fixture.invalid',SUPABASE_KEY:'sb_secret_test',SYNC_ENABLED:'true'})
+  assert.equal((await api.inject(request)).statusCode,401)
+  const id = '00000000-0000-4000-8000-000000000001'
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    if (url.endsWith('/auth/v1/user')) return Response.json({id})
+    assert.equal(JSON.parse(opts.body).account,id)
+    assert.equal(opts.body.includes('fakeToken'),false)
+    assert.equal(url.endsWith('/rpc/apply_queued_snapshot'),true)
+    return Response.json(1)
+  })
+  const result = await api.inject({...request,headers:{authorization:'Bearer fakeToken'}})
+  assert.deepEqual(result.json(),{version:1})
+})

@@ -1,17 +1,14 @@
 import { useCloudSync } from './use-cloud-sync'
 import { hasSyncAsked } from '@/modules/sync/sync-flag'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { useAuthStore } from '@/modules/auth/auth-store'
 import { useFundStore } from '@/modules/fund/fund-store'
 import { useHoldingStore } from '@/modules/holding/holding-store'
-import { collectFundData } from '@/modules/sync/collect-fund-data'
-import { syncUserConfig } from '@/modules/sync/supabase-client'
+import { drain, syncState, syncing } from '@/modules/sync/sync-outbox'
 import {
   hasDailySyncedToday,
-  markDailySyncedToday,
   getLastSyncAt,
-  markLastSyncAt,
   shanghaiNowHour,
 } from '@/modules/sync/sync-flag'
 
@@ -22,8 +19,6 @@ export function useAutoSync() {
   const authStore = useAuthStore()
   const { maybePromptLoad } = useCloudSync()
 
-  /** 是否正在同步（防重入，驱动按钮 loading 态） */
-  const syncing = ref(false)
   /** 上次同步时间（ISO 字符串；无记录为 null） */
   const lastSyncAt = ref<string | null>(null)
   /** 今天（Asia/Shanghai）是否已完成同步 */
@@ -58,27 +53,20 @@ export function useAutoSync() {
    * @returns true=同步成功，false=失败
    * @throws 不抛出：内部捕获并转为提示，保证调用方流程不中断
    */
-  async function doSync(name: string, silent: boolean): Promise<boolean> {
-    syncing.value = true
+  async function doSync(silent: boolean): Promise<boolean> {
     try {
       useHoldingStore().flushAllPersist()
-      const payload = collectFundData()
-      const res = await syncUserConfig(name, payload)
-      if (!res.ok) {
-        // 自动补推失败用 warning，避免用户没点按钮却突然弹错误
-        if (res.conflict && !silent) await maybePromptLoad(true)
-        else if (silent) ElMessage.warning(res.error || '自动同步失败')
-        else ElMessage.error(res.error || '同步失败')
+      const res = await drain(true)
+      if (!res?.ok) {
+        if (res?.conflict && !silent) await maybePromptLoad(true)
+        else if (!silent) ElMessage.warning(syncState.value || '暂时无法同步')
         return false
       }
-      markLastSyncAt(name)
-      markDailySyncedToday(name)
       refreshSyncState()
-      if (silent) ElMessage.success('已自动同步到云端')
-      else ElMessage.success(res.created ? '已同步到云端（新建）' : '已同步到云端')
+      if (!silent) ElMessage.success(syncState.value)
       return true
-    } finally {
-      syncing.value = false
+    } catch {
+      return false
     }
   }
 
@@ -93,11 +81,11 @@ export function useAutoSync() {
       return
     }
     if (syncing.value) return
-    if (!hasLocalData()) {
+    if (!hasLocalData() && !syncState.value) {
       ElMessage.info('本地暂无可同步的基金数据')
       return
     }
-    await doSync(name, false)
+    await doSync(false)
   }
 
   /**
@@ -112,10 +100,12 @@ export function useAutoSync() {
     if (shanghaiNowHour() < AUTO_SYNC_HOUR) return
     if (hasDailySyncedToday(name)) return
     if (!hasLocalData()) return
-    await doSync(name, true)
+    await doSync(true)
   }
 
+  watch(syncState, refreshSyncState)
   return {
+    syncState,
     syncing,
     lastSyncAt,
     syncedToday,

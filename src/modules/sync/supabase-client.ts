@@ -134,18 +134,47 @@ export async function loadUserConfig(email: string) {
 interface SyncResult {
   ok: boolean
   created?: boolean
+  pending?: boolean
   conflict?: boolean
   error?: string
 }
 
-export async function syncUserConfig(email: string, data: unknown): Promise<SyncResult> {
+export const currentRevision = () => pageVersion
+
+async function saveSnapshot(expected: number, payload: unknown, token: string) {
+  const origin = String(import.meta.env.VITE_SYNC_API_URL ?? '').replace(/\/$/, '')
+  if (!origin) return request('/rest/v1/rpc/save_snapshot', { expected, payload }, token)
+  const url = new URL(origin)
+  if (url.origin !== origin || (url.protocol !== 'https:' && url.hostname !== '127.0.0.1')) throw Error()
+  const response = await fetch(origin + '/api/v1/sync', {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expected, payload }),
+  })
+  if (response.status === 202) return 'pending'
+  if (response.status !== 200) throw Error()
+  return (await response.json()).version
+}
+
+export async function syncUserConfig(email: string, data: unknown, expected = pageVersion): Promise<SyncResult> {
   const conflict = { ok: false, conflict: true, error: '其他设备已更新，已暂停上传并保留本机数据。请手动同步选择是否加载云端。' }
   try {
     if (localStorage.getItem(conflictKey)) return conflict
-    const expected = pageVersion
+    if (expected !== pageVersion) return conflict
     const token = await tokenFor(email)
-    const version = await request('/rest/v1/rpc/save_snapshot', { expected, payload: data }, token)
+    const version = await saveSnapshot(expected, data, token)
     if (session()?.access !== token) throw Error()
+    if (version === 'pending') return { ok: false, pending: true }
+    const requestId = (data as { _syncMeta?: { deviceId?: string } })?._syncMeta?.deviceId
+    if (version === 0 && requestId) {
+      const remote = await loadUserConfig(email)
+      if (!remote.ok) throw Error()
+      const saved = remote.data?._syncMeta as { deviceId?: string } | undefined
+      if (remote.version === expected + 1 && saved?.deviceId === requestId) {
+        acceptVersion(remote.version)
+        return { ok: true }
+      }
+    }
     if (version === 0) {
       localStorage.setItem(conflictKey, '1')
       return conflict

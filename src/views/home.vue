@@ -21,6 +21,7 @@
     <DashboardStats :stats="dashboardStats" />
 
     <div class="book-head"><h2>我的基金 <small>{{ sortedFundRows.length }}</small></h2>
+      <router-link v-if="syncState" class="sync-pill" role="status" to="/settings/data" :class="{ saved: syncState === '已同步' }">{{ syncState }}</router-link>
       <router-link to="/manage" v-if="sortedFundRows.length">管理</router-link>
     </div>
     <div class="fund-list-scroll">
@@ -43,6 +44,7 @@
 </template>
 
 <script setup lang="ts">
+import { syncState } from '@/modules/sync/sync-outbox'
 import { ref, watch, onActivated, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 

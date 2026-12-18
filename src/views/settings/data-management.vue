@@ -13,14 +13,14 @@
             <span class="sync-value">{{ lastSyncText }}</span>
           </span>
           <span class="sync-row">
-            <span class="sync-label">今日状态</span>
-            <span class="sync-value" :class="{ 'is-ok': syncedToday }">{{ syncedToday ? '已同步' : '未同步' }}</span>
+            <span class="sync-label">同步状态</span>
+            <span class="sync-value" :class="{ 'is-ok': syncedToday }">{{ syncState || (syncedToday ? '已同步' : '未同步') }}</span>
           </span>
         </div>
         <button class="btn-sync" :disabled="syncing || !userName" @click="handleManualSync">
           {{ syncing ? '同步中...' : '立即同步到云端' }}
         </button>
-        <span class="sync-hint">每天 17:00 后首次打开可自动同步。其他设备已更新时会暂停上传，点手动同步选择保留本机或加载云端。</span>
+        <span class="sync-hint">自选和持仓变更后自动同步，离线时保留在本机。其他设备已更新时会暂停上传，点手动同步选择保留本机或加载云端。</span>
       </div>
     </SettingsSection>
 
@@ -69,6 +69,7 @@
 </template>
 
 <script setup lang="ts">
+import { pauseForClear } from '@/modules/sync/sync-outbox'
 import { removeKey } from '@/shared/cache/local-storage-io'
 /**
  * 数据管理页 - 从 settings.vue 拆出的数据管理分区 + 清除确认弹窗
@@ -88,7 +89,7 @@ import ConfirmModal from '@/components/shared/confirm-modal.vue'
 
 
 /* 云端同步：手动上传与每日自动补推状态（复用 useAutoSync） */
-const { syncing, lastSyncAt, syncedToday, userName, refreshSyncState, manualSync } = useAutoSync()
+const { syncState, syncing, lastSyncAt, syncedToday, userName, refreshSyncState, manualSync } = useAutoSync()
 
 const clearing = ref(false)
 const showConfirmModal = ref(false)
@@ -206,6 +207,7 @@ function executeClearData(): void {
       useCacheStore().clearAllCache()
       useFundStore().clearCacheDataInMemory()
     }
+    if (checkedKeys.has('funds') || checkedKeys.has('holdings')) pauseForClear()
     if (checkedKeys.has('funds')) {
       const fundStore = useFundStore()
       fundStore.fundCodes = []

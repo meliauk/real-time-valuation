@@ -2,6 +2,13 @@
 
 Fastify 提供净值单查、批量、健康检查、进程缓存和可选 Redis。开发默认 mock，生产默认 disabled。查询服务与采集进程各自启动。[安装、测试和打包](../README.md#独立-api-启动与打包可选) · [接口](../docs/DATA_FLOW.md#接口约定) · [环境模板](.env.example)
 
+## 账号异步同步
+
+1. 在同一个 Supabase 测试项目先核对 [账号表](sql/user-sync.sql)，再应用 [队列写入函数](sql/user-sync-queue.sql)。仅 service_role 可指定账号写入。可用 [同步测试](tests/sync.sql) 和 [队列测试](tests/sync-queue.sql) 在隔离库验证权限、幂等和冲突。
+2. 服务端设置 DATA_MODE=supabase、SUPABASE_URL、SUPABASE_KEY、SYNC_ENABLED=true 和正确的 FRONTEND_ORIGIN。使用 Redis 时启用 REDIS_ENABLED=true，配置 REDIS_HOST、REDIS_PORT、REDIS_PASSWORD。生产部署使用受限内网或本机 Redis，启用持久化及 noeviction，监控内存、积压和失败重试。队列含账户数据，不能公开访问。
+3. 重新构建并启动 API。消费任务随 API 进程启停。浏览器构建时把 VITE_SYNC_API_URL 设为可信 HTTPS API 源地址，不带路径。前端只使用公开密钥。未配置该地址时直接调用原账号 RPC。
+4. POST /api/v1/sync 接收 Bearer 用户令牌及 expected、payload，最大 512 KiB。API 向 Auth 验证令牌后从返回值取账号。Redis 中不保存令牌。未启用或不可用时直接执行受版本约束的 RPC。返回 202 表示等待确认，客户端用相同快照重试。版本 0 表示冲突。若要停用队列，先停止新增任务并确认旧任务已处理。
+
 ## 采集和回填
 
 1. 在独立测试库依次审核执行 [fund-nav.sql](sql/fund-nav.sql) 和 [nav-ingestion.sql](sql/nav-ingestion.sql)。只有服务端角色可调用 import_nav。账号同步另用 [user-sync.sql](sql/user-sync.sql)，与行情库无依赖。

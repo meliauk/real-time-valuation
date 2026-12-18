@@ -4,7 +4,7 @@
       <div class="about-info">
         <div class="about-row">
           <span>版本</span>
-          <span class="about-value">v2.0.0</span>
+          <span class="about-value">v2.1.0</span>
         </div>
         <div class="about-row">
           <span>数据来源</span>

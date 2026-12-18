@@ -27,7 +27,14 @@ async function inspect(width, height, theme) {
   })
   const label = [width, height, theme].join('-')
   page.on('pageerror', e => failures.push([label, page.url(), e.message]))
-  await page.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort())
+  if (process.env.OFFLINE_DIST) {
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url())
+      if (url.origin + '/' !== origin || !/^\/[a-zA-Z0-9_./-]*$/.test(url.pathname) || url.pathname.includes('..')) return route.abort()
+      const path = 'dist' + (url.pathname === '/' ? '/index.html' : url.pathname)
+      return route.fulfill({ path }).catch(() => route.abort())
+    })
+  } else   await page.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort())
   await page.addInitScript(({ version, theme }) => {
     localStorage.jgb_startup_notice_shown = version
     localStorage.jgb_user_settings = JSON.stringify({ theme, reduceMotion: theme === 'dark' })
@@ -47,6 +54,10 @@ async function inspect(width, height, theme) {
       await page.waitForTimeout(120)
       const issues = await page.evaluate(({ desktop, expected }) => {
         const errors = []
+        const mobileTable = document.querySelector('.home-page .fund-table')
+        if (mobileTable && mobileTable.offsetWidth > mobileTable.closest('.list-body').clientWidth + 1) errors.push('mobile table overflow')
+        const tools = document.querySelector('.home-page .card-toolbar')
+        if (tools && tools.scrollWidth > tools.clientWidth + 1) errors.push('mobile tools overflow')
         const main = document.querySelector('.app-main')
         const view = main.lastElementChild
         const full = ['/login','/register','/news/detail'].includes(expected) || expected.startsWith('/fund/')
@@ -106,7 +117,8 @@ async function inspect(width, height, theme) {
 
 try {
   for (const theme of ['light','dark']) {
-    await Promise.all([[320,568],[360,640],[390,844],[768,1024],[844,390],[1024,768],[1440,900]].map(([w,h]) => inspect(w,h,theme)))
+    const sizes = [[320,568],[360,640],[390,844],[768,1024],[844,390],[1024,768],[1440,900]]
+    while (sizes.length) await Promise.all(sizes.splice(0, 3).map(([w,h]) => inspect(w,h,theme)))
   }
   if (failures.length) {
     console.error(failures)

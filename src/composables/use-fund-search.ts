@@ -3,7 +3,7 @@
  * 用户输入关键词后延迟 300ms 发起搜索，避免频繁请求
  */
 
-import { ref, watch } from 'vue'
+import { ref, watch, onScopeDispose } from 'vue'
 import { searchFunds } from '@/modules/fund/catalog/fund-search'
 import type { SearchResult } from '@/modules/fund/fund-types'
 import { isValidFundCode } from '@/shared/utils/validation'
@@ -19,6 +19,7 @@ export function useFundSearch() {
   const searching = ref(false)
 
   /** 搜索防抖定时器 */
+  let sequence = 0
   let debounceTimer: number | null = null
 
   /** 执行搜索 */
@@ -28,22 +29,33 @@ export function useFundSearch() {
       return
     }
 
+    const ticket = ++sequence
     searching.value = true
     try {
-      results.value = await searchFunds(query.trim())
+      const matches = await searchFunds(query.trim())
+      if (ticket === sequence) results.value = matches
     } catch {
-      results.value = []
+      if (ticket === sequence) results.value = []
     } finally {
-      searching.value = false
+      if (ticket === sequence) searching.value = false
     }
   }
 
   /** 监听关键词变化，防抖搜索 */
   watch(keyword, (newVal) => {
+    sequence++
+    searching.value = false
+    results.value = []
     if (debounceTimer) clearTimeout(debounceTimer)
+    if (newVal.trim().length < 2) return
     debounceTimer = window.setTimeout(() => {
       doSearch(newVal)
     }, 300)
+  })
+
+  onScopeDispose(() => {
+    sequence++
+    if (debounceTimer) clearTimeout(debounceTimer)
   })
 
   /** 清空搜索 */

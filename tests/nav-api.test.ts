@@ -30,3 +30,14 @@ it('独立 API 采用真实来源字段，回退时保留原来源', async () =>
   mock({status:'stale'})
   expect((await confirmedNav(code,legacy,cfg))?.rateSource).toBe('天天基金')
 })
+
+it('批量请求按代码匹配乱序响应，同一代码只请求一次',async()=>{
+  const other = '000002'
+  const request = vi.fn(async()=>Response.json({mode:'supabase',items:[
+    {status:'ok',data:{...data,code:other,unitNav:'2.5'}},{status:'ok',data},
+  ]}))
+  vi.stubGlobal('fetch',request)
+  const values = await Promise.all([code,other,code].map(c=>confirmedNav(c,Promise.resolve(original),{...cfg,codes:['*']})))
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(values.map(v=>v?.dwjz)).toEqual([1.1,2.5,1.1])
+})

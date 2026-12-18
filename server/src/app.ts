@@ -1,3 +1,6 @@
+import { verifiedOwner } from './sync-auth.js'
+import { queue } from './sync-queue.js'
+import { saveJob, startWorker } from './sync-worker.js'
 import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import rateLimit from '@fastify/rate-limit'
@@ -12,6 +15,8 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
   app.register(rateLimit, { max: 120, timeWindow: '1 minute' })
   const redis = connectRedis(cfg)
   const namespace = createHash('sha256').update(cfg.url).digest('hex').slice(0, 12)
+  const tasks = cfg.sync && redis ? queue(redis, namespace) : undefined
+  let stop: (() => void) | undefined
   const funds = new FundData(provider, 'jgb:v1:' + provider.name + ':' + namespace, redis)
   const code = { type: 'string', pattern: '^[0-9]{6}$' }
   const mode = cfg.mode
@@ -25,6 +30,28 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
   }))
   // 先安装限流插件，再在子作用域注册所有数据路由。
   app.register(async routes => {
+    if (cfg.sync) routes.post<{ Body: { expected: number; payload: Record<string, unknown> } }>('/api/v1/sync', {
+      bodyLimit: 512 * 1024,
+      schema: { body: { type: 'object', required: ['expected', 'payload'], properties: {
+        expected: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER - 1 },
+        payload: { type: 'object', minProperties: 1 },
+      } } },
+    }, async (req, reply) => {
+      reply.header('Cache-Control', 'no-store')
+      const account = await verifiedOwner(cfg, req.headers.authorization)
+      if (!account) return reply.code(401).send({ error: 'AUTH_REQUIRED' })
+      const job = { account, expected: req.body.expected, payload: req.body.payload }
+      if (tasks && redis?.status === 'ready') {
+        try {
+          const version = await tasks.submit(job)
+          if (version === undefined) return reply.code(202).send({ pending: true })
+          return { version }
+        } catch {
+          app.log.warn('Queue unavailable, using idempotent RPC')
+        }
+      }
+      return { version: await saveJob(cfg, job) }
+    })
     routes.get('/api/v1/funds/:code', {
       schema: { params: { type: 'object', required: ['code'], properties: { code } } },
     }, async (req, reply) => {
@@ -46,6 +73,7 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
   })
   let timer: NodeJS.Timeout | undefined
   app.addHook('onReady', async () => {
+    if (tasks) stop = startWorker(cfg, tasks, () => app.log.warn('Queue worker unavailable or retry pending'))
     if (!cfg.hot.length || mode === 'disabled') return
     const run = () => void funds.warm(cfg.hot).catch(() => app.log.warn('Warmup failed'))
     timer = setInterval(run, cfg.interval)
@@ -53,6 +81,7 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
     run()
   })
   app.addHook('onClose', async () => {
+    stop?.()
     clearInterval(timer)
     redis?.disconnect()
   })

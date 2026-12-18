@@ -2,16 +2,20 @@
 
 基攻宝是一款支持桌面和手机的基金看板。可以搜索基金、管理自选与持仓、查看盘中估算和披露净值，并跟踪指数、股票、ETF 排行和资讯。盘中估算可能与最终披露值不同，核对收益时请同时查看数据类型与净值所属日。
 
-[在线看板](https://fund.v0710.top/#/pc) · [备用入口](https://fund-api.v0710.top/#/pc) · [使用指南](docs/USAGE/USAGE-v2.0.0.md) · [技术文档](docs/TECHNICAL.md)
+[在线看板](https://fund.v0710.top/#/pc) · [备用入口](https://fund-api.v0710.top/#/pc) · [使用指南](docs/USAGE/USAGE-v2.1.0.md) · [技术文档](docs/TECHNICAL.md)
 
 ## 当前版本
 
 | 模块 | 版本 | 运行方式 |
 | --- | --- | --- |
-| [前端](package.json) | 2.0.0 | Vue 3、TypeScript、Pinia、Vite，静态部署到 GitHub Pages |
+| [前端](package.json) | 2.1.0 | Vue 3、TypeScript、Pinia、Vite，静态部署到 GitHub Pages |
 | [独立 API](server/package.json) | 3.0.0-alpha.1 | Fastify，单独运行和发布，可并行比对、按基金启用确认净值 |
 
 前端默认直连第三方行情。独立 API、净值采集和 Supabase 邮箱密码同步均按需启用。仅运行前端无需启动 API、Redis、Docker 或消息队列。外部接口不可用时，部分数据可能缺失。商业发布前还需确认行情授权及用户数据访问权限。
+
+## 基金同步
+
+登录并完成云端加载选择后，修改自选或持仓会自动合并提交。首页同步标记可进入数据管理，离线时保留待发送记录。直连模式沿用 save_snapshot。启用 [Redis 异步同步](server/README.md#账号异步同步) 前需配置服务端、应用新增 SQL 并在前端构建时设置 VITE_SYNC_API_URL。接口入队后仍需等到数据库返回版本才能显示已同步。
 
 ## 快速开始
 
@@ -126,7 +130,7 @@ docs/             实时文档及版本归档
 
 ## 文档索引
 
-- 开发维护 · [待办](docs/TODO.md) · [修改计划](docs/MODIFICATION_PLAN.md) · [技术架构](docs/TECHNICAL.md) · [数据流转](docs/DATA_FLOW.md) · [UI 设计契约](docs/design-contract.md)
-- v2.0.0 · [使用指南](docs/USAGE/USAGE-v2.0.0.md) · [代码 Wiki](docs/CODE_WIKI/CODE_WIKI-v2.0.0.md) · [审计报告](docs/AUDIT/AUDIT-v2.0.0.md) · [更新日志](docs/CHANGELOG/CHANGELOG-v2.0.0.md)
+- 开发维护 · [待办](docs/TODO.md) · [修改计划](docs/MODIFICATION_PLAN.md) · [技术架构](docs/TECHNICAL.md) · [数据流转](docs/DATA_FLOW.md) · [部署文档](docs/DEPLOY.md) · [UI 设计契约](docs/design-contract.md)
+- v2.1.0 · [使用指南](docs/USAGE/USAGE-v2.1.0.md) · [代码 Wiki](docs/CODE_WIKI/CODE_WIKI-v2.1.0.md) · [审计报告](docs/AUDIT/AUDIT-v2.1.0.md) · [更新日志](docs/CHANGELOG/CHANGELOG-v2.1.0.md)
 - [项目协作规则](AGENTS.md) · [API 子项目](server/README.md)
 - [历史资料](docs/history/)（旧计划、英文说明和早期专题分析，仅供追溯）
