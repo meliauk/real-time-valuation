@@ -3,9 +3,9 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [master]
-    paths-ignore: ['server/**', 'deploy/**', 'docs/**', '.github/workflows/deploy-server.yml']
+    paths-ignore: ['docs/**']
   pull_request:
-    paths-ignore: ['server/**', 'deploy/**', 'docs/**', '.github/workflows/deploy-server.yml']
+    paths-ignore: ['docs/**']
   workflow_dispatch:
 
 permissions:
@@ -123,3 +123,49 @@ jobs:
           ssh -p "$PORT" "${opts[@]}" "$USERNAME@$HOST" "mkdir -p /apps/fund-web"
           scp -P "$PORT" "${opts[@]}" web.tgz "$USERNAME@$HOST:/apps/fund-web/$id.tgz"
           ssh -p "$PORT" "${opts[@]}" "$USERNAME@$HOST" "bash -s -- $id" < deploy/web-activate.sh
+
+  deploy-api:
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+      && vars.API_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: api-production
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Build server package
+        run: |
+          set -euo pipefail
+          npm ci
+          npm test
+          bash -n ../deploy/activate.sh
+          tar -czf fund-api.tgz dist package.json package-lock.json
+
+      - name: Upload and activate on server
+        env:
+          HOST: ${{ vars.SERVER_HOST }}
+          PORT: ${{ vars.SERVER_PORT || '22' }}
+          USERNAME: ${{ vars.SERVER_USER }}
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${HOST:?}" "${USERNAME:?}" "${SSH_KEY:?}" "${KNOWN_HOSTS:?}"
+          umask 077
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/hosts"
+          opts=(-i "$RUNNER_TEMP/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hosts")
+          id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scp -P "$PORT" "${opts[@]}" fund-api.tgz "$USERNAME@$HOST:/apps/fund-api/$id.tgz"
+          ssh -p "$PORT" "${opts[@]}" "$USERNAME@$HOST" "bash -s -- $id" < ../deploy/activate.sh

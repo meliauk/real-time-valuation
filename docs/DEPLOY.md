@@ -256,6 +256,7 @@ location / { try_files $uri $uri/ /index.html; }
 | `build` | `npm ci` → `npm test` → `npm run build`，并抓取线上仍被引用的旧 assets 一并打包 |
 | `deploy` | 发布到 GitHub Pages（备份站） |
 | `deploy-web` | 用 `SERVER_SSH_KEY` 登录应用服务器，上传 `dist` 压缩包并执行 [web-activate.sh](../deploy/web-activate.sh) |
+| `deploy-api` | 构建 `server/` 并执行 [activate.sh](../deploy/activate.sh) 更新后端，详见 4.3 |
 
 `web-activate.sh` 只做四件事：解包到 `releases/<run id>`、切换 `current` 软链、保留最近 5 个版本、本机健康检查。**它不修改 Nginx 配置**，避免覆盖证书与域名设置。
 
@@ -282,9 +283,18 @@ tar -xzf /apps/fund-web/manual.tgz -C /apps/fund-web/releases/manual-$(date +%s)
 ln -sfn /apps/fund-web/releases/manual-<上一步时间戳> /apps/fund-web/current
 ```
 
-### 4.3 后端 API（手工，暂未接 CI）
+### 4.3 后端 API（自动）
 
-后端工作流 [deploy-server.yml](../.github/workflows/deploy-server.yml) 默认关闭（`API_DEPLOY_ENABLED` 未开启）。当前发布步骤：
+`deploy-api` 作业在 [deploy.yml](../.github/workflows/deploy.yml) 内，条件为 `master` + 变量 `API_DEPLOY_ENABLED=true`：
+
+1. 在 `server/` 执行 `npm ci`、`npm test`、`bash -n ../deploy/activate.sh`
+2. 打包 `dist`、`package.json`、`package-lock.json` 为 `fund-api.tgz`
+3. scp 上传到 `/apps/fund-api/<run id>.tgz`
+4. ssh 执行 [activate.sh](../deploy/activate.sh)：解包、`npm ci --omit=dev`、切换 `current`、重启服务，15 次探活失败则切回上一版本
+
+[deploy-server.yml](../.github/workflows/deploy-server.yml) 已改为只做检查（安装、测试、打包脚本语法），不再部署，避免与 `deploy-api` 重复执行。
+
+手工兜底：
 
 ```powershell
 npm --prefix server ci
@@ -396,7 +406,7 @@ db:   postgres
 | 变量 | `VITE_SUPABASE_PUBLISHABLE_KEY` | 前端云同步 |
 | 变量 | `VITE_NAV_MODE`、`VITE_NAV_CODES` | 净值比对开关与代码白名单 |
 | 变量 | `SERVER_HOST`、`SERVER_PORT`、`SERVER_USER` | 前端发布目标 |
-| 变量 | `WEB_DEPLOY_ENABLED` | 设为 `true` 才启用服务器发布 |
+| 变量 | `WEB_DEPLOY_ENABLED`、`API_DEPLOY_ENABLED` | 分别控制前端与后端发布 |
 | Secret | `SERVER_SSH_KEY` | 部署用 ed25519 私钥 |
 | Secret | `SERVER_KNOWN_HOSTS` | 主机公钥，防中间人 |
 
@@ -461,7 +471,6 @@ certbot renew --dry-run
 
 ## 11. 已知限制
 
-1. 后端发布仍是手工执行 `activate.sh`，未接入 CI（`API_DEPLOY_ENABLED` 默认关闭）。
-2. 净值采集未启用：缺授权接口地址与令牌，`fund_nav_public` 为空，`/api/v1/funds/<code>` 会持续返回 404 `missing`，前端自动回落到原行情来源。
+1. 净值采集未启用：缺授权接口地址与令牌，`fund_nav_public` 为空，`/api/v1/funds/<code>` 会持续返回 404 `missing`，前端自动回落到原行情来源。
 3. 前端与接口分属两个域名（`fund` 与 `fund-api`），若要彻底同源，可把 `VITE_NAV_API_URL` 改为相对路径并在两个站点都代理 `/api/v1`。
 4. GitHub Pages 自定义域已失效，仅保留 `meliauk.github.io` 作为静态备份。

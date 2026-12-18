@@ -1,4 +1,4 @@
-name: Fund API
+name: Fund API Check
 on:
   push:
     branches: [master]
@@ -32,31 +32,3 @@ jobs:
           path: server/fund-api.tgz
           retention-days: 3
 
-  deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && vars.API_DEPLOY_ENABLED == 'true'
-    needs: check
-    environment: fund-api
-    runs-on: ubuntu-latest
-    concurrency: fund-api-production
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: fund-api
-      - name: Activate release
-        env:
-          HOST: ${{ vars.SERVER_HOST }}
-          PORT: ${{ vars.SERVER_PORT || '22' }}
-          USERNAME: ${{ vars.SERVER_USER }}
-          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          : "${HOST:?}" "${USERNAME:?}" "${SSH_KEY:?}" "${KNOWN_HOSTS:?}"
-          umask 077
-          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/key"
-          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/hosts"
-          opts=(-i "$RUNNER_TEMP/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hosts")
-          id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          scp -P "$PORT" "${opts[@]}" fund-api.tgz "$USERNAME@$HOST:/apps/fund-api/$id.tgz"
-          ssh -p "$PORT" "${opts[@]}" "$USERNAME@$HOST" "bash -s -- $id" < deploy/activate.sh

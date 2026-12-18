@@ -75,7 +75,7 @@ npm run preview -- --host 127.0.0.1 --port 4173
 
 [Pages 工作流](.github/workflows/deploy.yml) 使用 Node 22，执行安装、测试和构建。在仓库 Settings → Pages 中选择 GitHub Actions。符合路径规则的 `master` 推送或该分支手动运行可发布，PR 只检查。仅修改 `docs/` 会被忽略，根 README 的变更也可能触发构建。`npm run deploy` 会向 `gh-pages` 分支推送，请勿用于本地预览。
 
-同一个工作流还会把同一份 `dist` 发布到主域名所在的 129.225.186.19：构建产物以 artifact 传给 `deploy-web` 作业，经 scp 上传后由 [web-activate.sh](deploy/web-activate.sh) 解包、切换 `/apps/fund-web/current` 软链并做本机健康检查，只保留最近 5 个版本。该脚本不改 nginx 配置。启用条件为仓库变量 `WEB_DEPLOY_ENABLED=true`，并需要变量 `SERVER_HOST`、`SERVER_PORT`、`SERVER_USER` 与 Secrets `SERVER_SSH_KEY`、`SERVER_KNOWN_HOSTS`。主域名证书与反向代理配置仍由服务器侧维护。
+同一个工作流还会把同一份 `dist` 发布到主域名所在的 129.225.186.19：构建产物以 artifact 传给 `deploy-web` 作业，经 scp 上传后由 [web-activate.sh](deploy/web-activate.sh) 解包、切换 `/apps/fund-web/current` 软链并做本机健康检查，只保留最近 5 个版本。该脚本不改 nginx 配置。`deploy-api` 作业在同一工作流内构建 `server/`，把 `dist` 与锁文件上传后由 [activate.sh](deploy/activate.sh) 安装生产依赖、切换软链并重启服务，探活失败自动回退上一版本。两个作业都要求变量 `SERVER_HOST`、`SERVER_PORT`、`SERVER_USER` 与 Secrets `SERVER_SSH_KEY`、`SERVER_KNOWN_HOSTS`，并分别由 `WEB_DEPLOY_ENABLED`、`API_DEPLOY_ENABLED` 控制。证书与反向代理配置仍由服务器侧维护。
 
 ## 可选功能配置
 
@@ -115,7 +115,7 @@ npm --prefix server start
 
 生产 API 为 `https://fund-api.v0710.top`，Nginx 只对外暴露 `/api/v1/` 与 `/health`，证书由 Let's Encrypt 自动续期。前端 Pages 构建通过 `VITE_NAV_API_URL` 指向该地址，跨域来源固定为 `https://fund.v0710.top`。
 
-[API 工作流](.github/workflows/deploy-server.yml) 面向 `fund-api.v0710.top`，默认关闭部署。准备好 Nginx、systemd 和独立部署账号后，在 `fund-api` 环境配置变量 `SERVER_HOST`、`SERVER_PORT`、`SERVER_USER` 和 Secrets `SERVER_SSH_KEY`、`SERVER_KNOWN_HOSTS`，最后将仓库变量 `API_DEPLOY_ENABLED` 设为 `true`。生产运行参数放在服务器 `/etc/fund-api.env`。不要将运行密钥写入前端、仓库或构建日志。详见[部署与回退](docs/TECHNICAL.md#linux-与发布)。
+[API 工作流](.github/workflows/deploy-server.yml) 只做服务端检查（安装、测试、打包脚本语法），不再负责部署；`server/**` 变更会同时触发检查与主工作流的 `deploy-api`。生产运行参数放在服务器 `/etc/fund-api.env`。不要将运行密钥写入前端、仓库或构建日志。详见[部署与回退](docs/DEPLOY.md)。
 
 ## 目录结构
 
