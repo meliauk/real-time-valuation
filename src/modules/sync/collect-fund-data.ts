@@ -10,6 +10,7 @@ import { loadJSON, loadString, scopedKey, hasFailedWrite } from '@/shared/cache/
 
 /** 需要收集的 JSON 型缓存键（用 loadJSON 解析，值为 null 表示不存在则跳过） */
 const JSON_KEYS = [
+  STORAGE_KEYS.PINNED_FUNDS,
   STORAGE_KEYS.FUND_CODES,             // 自选基金代码
   STORAGE_KEYS.FUND_NAMES,             // 基金代码→名称映射
   STORAGE_KEYS.FUND_CACHE,             // 估值缓存
@@ -44,6 +45,7 @@ function deviceId(): string {
 
 // 自动同步只读账号数据，完整本地备份仍包含行情缓存。
 export const durable = new Set<string>([
+  STORAGE_KEYS.PINNED_FUNDS,
   STORAGE_KEYS.FUND_CODES, STORAGE_KEYS.FUND_NAMES, STORAGE_KEYS.HOLDINGS,
   STORAGE_KEYS.HOLDING_ACTIONS, STORAGE_KEYS.PENDING_ACTIONS, STORAGE_KEYS.TASKS,
   STORAGE_KEYS.HOLDINGS_VERSION,
@@ -79,7 +81,7 @@ export function collectFundData(compact = false): Record<string, unknown> {
 export function restoreFundData(data: Record<string, unknown>) {
   const keys = [...JSON_KEYS, ...STRING_KEYS]
   if (!data || !keys.some(key => data[key] != null)) throw Error('空快照')
-  for (const key of [STORAGE_KEYS.FUND_CODES, STORAGE_KEYS.HOLDINGS, STORAGE_KEYS.HOLDING_ACTIONS, STORAGE_KEYS.PENDING_ACTIONS]) {
+  for (const key of [STORAGE_KEYS.FUND_CODES, STORAGE_KEYS.PINNED_FUNDS, STORAGE_KEYS.HOLDINGS, STORAGE_KEYS.HOLDING_ACTIONS, STORAGE_KEYS.PENDING_ACTIONS]) {
     if (data[key] != null && !Array.isArray(data[key])) throw Error('快照格式错误')
   }
   const previous = keys.map(key => [scopedKey(key), localStorage.getItem(scopedKey(key))] as const)

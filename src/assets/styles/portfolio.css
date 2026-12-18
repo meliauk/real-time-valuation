@@ -27,8 +27,8 @@ html.light :is(.home-page,.pc-home,.desk-page) {
 .pc-home { height:100dvh; overflow:auto; }
 .pc-home .font-number,.home-page .font-number { font-family:Inter,Arial,sans-serif; font-variant-numeric:tabular-nums }
 .desk-bar { background:var(--paper); border-bottom:1px solid var(--panel-line); position:relative; z-index:5 }
-.desk-inner,.desk-layout { width:min(1480px,94%); margin:auto }
-.desk-inner { display:flex; align-items:center; gap:16px; height:72px }
+.desk-inner,.desk-layout { width:min(1780px,96%); margin:auto }
+.desk-inner { display:flex; align-items:center; gap:16px; height:64px }
 .desk-inner nav { display:flex; height:100%; gap:32px; margin:0 auto 0 4% }
 .desk-inner nav a { position:relative; display:grid; place-items:center; color:var(--text-secondary); font-size:15px; white-space:nowrap; text-decoration:none }
 .desk-inner nav a.router-link-active,.desk-inner nav a:hover { color:var(--color-primary); font-weight:600 }
@@ -42,7 +42,7 @@ html.light :is(.home-page,.pc-home,.desk-page) {
 .desk-inner .btn-refresh { padding:0 12px; border:1px solid var(--panel-line); background:var(--paper) }
 .desk-inner .btn-refresh:hover,.desk-settings:hover { color:var(--color-primary) }
 .desk-inner .spinning svg {animation:spin 1s linear infinite}
-.desk-layout { display:grid; grid-template-columns:minmax(0,1fr) clamp(336px,27%,404px); gap:22px; height:calc(100dvh - 73px); min-height:735px; padding:24px 0 }
+.desk-layout { display:grid; grid-template-columns:minmax(0,1fr) clamp(320px,22.5vw,376px); gap:16px; height:calc(100dvh - 65px); min-height:680px; padding:18px 0 }
 .pc-center,.desk-side,.pc-fund-list,.desk-sector { min-height:0; min-width:0; display:flex; flex-direction:column }
 .pc-center,.desk-side { gap:20px }
 .pc-home .desk-side .index-bar-pc,.desk-sector,.pc-fund-list,.home-page .fund-list-scroll {
@@ -81,7 +81,6 @@ html.light :is(.home-page,.pc-home,.desk-page) {
 .book-head button {background:#285bec;color:white;border-radius:8px;padding:8px 14px;font-size:14px;cursor:pointer}
 :is(.pc-home,.home-page) .table-view .table-scroll {border-radius:0; box-shadow:none; border:0;background:var(--paper)}
 :is(.pc-home,.home-page) .fund-table th { background:var(--bg-surface); font-size:13px; color:var(--text-secondary) }
-.pc-home .fund-table td { height:66px }
 :is(.pc-home,.home-page) .list-body:has(.portfolio-empty){overflow:auto}
 :is(.pc-home,.home-page) .dashboard-strip.glass-card {
   position:relative; isolation:isolate; overflow:hidden; cursor:pointer; flex:none;
@@ -151,8 +150,6 @@ html.light :is(.home-page,.pc-home,.desk-page) {
  .dashboard-strip .metric-cell {gap:3px}
 }
 
-.pc-home .fund-table :is(th,td) { padding-inline:14px }
-.pc-home .fund-table .col-ctrl { padding-left:24px }
 .pc-home .fund-table .ctrl-name { font-size:15px; font-weight:600 }
 .pc-home .fund-table .ctrl-holding-row { gap:10px; margin-top:4px }
 .pc-home .column-name { margin-right:6px }
@@ -169,10 +166,10 @@ html.light .app-layout:has(.home-page) .bottom-nav { background:white; border:0;
 }
 
 /* Desktop market and account routes */
-.desk-page:is(.hub-page,.mine-page) { padding:0; overflow:auto; gap:20px }
+.app-main > .desk-page:is(.hub-page,.mine-page) { padding:0; overflow:auto; gap:20px }
 .desk-page .desk-bar { flex:none }
 .hub-page.desk-page .tab-switcher { display:none }
-.desk-page :is(.index-bar-pc,.hub-body) { width:min(1480px,94%); margin:0 auto }
+.desk-page :is(.index-bar-pc,.hub-body) { width:min(1780px,96%); margin:0 auto }
 .desk-page .index-bar-pc,.desk-page .column,.desk-page .entry-item {
   background:var(--paper); border:1px solid var(--panel-line); border-radius:18px; box-shadow:var(--lift)
 }
@@ -187,7 +184,7 @@ html.light .app-layout:has(.home-page) .bottom-nav { background:white; border:0;
 .desk-page .ibp-row .ibp-name { grid-column:1/-1; font-size:13px }
 .desk-page .ibp-row .ibp-price { font-size:17px; font-weight:650 }
 .desk-page .index-bar-pc :is(.ibp-amount,.ibp-bottom,.ibp-badge) { display:none }
-.desk-page .hub-body {
+.app-main .hub-page.desk-page .hub-body {
   order:1; display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; min-height:490px; padding-bottom:20px
 }
 .desk-page .column { min-width:0; min-height:0; display:flex; flex-direction:column; padding:16px }
@@ -202,7 +199,7 @@ html.light .app-layout:has(.home-page) .bottom-nav { background:white; border:0;
 .desk-page .panel .metric-pill { font-size:12px; flex:1 }
 @media (max-width:1200px) {
  .desk-page .column { padding:10px }
- .desk-page .hub-body { gap:10px; width:97% }
+ .app-main .hub-page.desk-page .hub-body { gap:10px }
 }
 .mine-page.desk-page h1,.desk-page .mine-body { width:min(1140px,94%); margin:0 auto }
 .mine-page.desk-page h1 { margin-top:24px; font-size:25px }
@@ -315,14 +312,9 @@ html:not(.light) :is(.settings-page,.settings-sub-page) { --text-muted:#a3b4ce }
 .app-layout .book-head .sync-pill.saved {color:var(--color-fall)}
 .app-layout .book-head :is(h2,button,a:not(.sync-pill)) {flex-shrink:0}
 .app-layout .desk-bar {position:sticky;top:0}
-.pc-home .desk-inner {height:64px}
-.pc-home .desk-layout {height:calc(100dvh - 65px);min-height:680px;padding:18px 0;gap:18px}
 .pc-home :is(.pc-center,.desk-side) {gap:16px}
 .pc-home .pc-fund-list,.pc-home .desk-sector,.pc-home .desk-side .index-bar-pc {border-radius:14px}
 .pc-home .book-head {height:58px;padding:0 20px;gap:14px}
-.pc-home .fund-table td {height:58px}
-.pc-home .fund-table th {position:sticky;top:0;z-index:2;box-shadow:inset 0 -1px var(--panel-line)}
-.pc-home .fund-table tbody tr:hover td {background:var(--bg-card-hover)}
 .pc-home .dashboard-strip.glass-card {padding:22px 26px;border-radius:16px}
 .pc-home .dashboard-strip .strip-divider {margin:15px 0}
 .pc-home .dashboard-strip .metric-cell + .metric-cell {border-left:1px solid #ffffff30;padding-left:14px}
@@ -342,4 +334,42 @@ html:not(.light) :is(.settings-page,.settings-sub-page) { --text-muted:#a3b4ce }
 }
 @media(max-width:360px) {
   .app-layout .home-page .book-head .sync-pill {font-size:11px;padding:3px 5px}
+}
+
+@media (min-width:1024px) {
+  .pc-home,.hub-page.desk-page { scrollbar-gutter:stable }
+  .desk-inner {
+    display:grid;
+    grid-template-columns:auto minmax(max-content,1fr) min(29vw,360px) 84px 40px;
+    gap:16px;
+  }
+  .desk-inner nav { margin:0 0 0 clamp(16px,3vw,54px); justify-self:start }
+  .desk-inner nav a { min-width:4em }
+  .desk-inner .search-bar-wrap { width:100%; min-width:0 }
+  .desk-inner .btn-refresh { justify-content:center; padding:0 6px; font-variant-numeric:tabular-nums }
+  .desk-inner .desk-settings { grid-column:5 }
+  .pc-home .desk-layout.is-wide { grid-template-columns:minmax(0,1fr) }
+  .pc-home .desk-layout.is-wide .desk-side { display:none }
+  .pc-home .dashboard-strip .text-rise {color:var(--color-rise)}
+  .pc-home .dashboard-strip .text-fall {color:var(--color-fall)}
+  .pc-home .book-head .width-toggle {
+    display:inline-flex; align-items:center; gap:6px; color:var(--text-secondary);
+    background:transparent; border:1px solid var(--panel-line); padding:7px 10px;
+    font-size:13px; line-height:18px;
+  }
+  .pc-home .book-head .width-toggle:is(:hover,[aria-pressed="true"]) {
+    color:var(--color-primary); background:color-mix(in srgb,currentColor 7%,transparent);
+  }
+  .pc-home .desk-side .ibp-top .ibp-list {padding-inline:12px}
+  .pc-home .desk-side .ibp-list .ibp-row {gap:6px}
+  .app-main > :is(.pc-home,.hub-page.desk-page).route-fade-leave-active {display:none}
+}
+@media (min-width:1280px) and (max-width:1499px) {
+  .pc-home .desk-side .ibp-row .ibp-amount {display:none}
+}
+@media (min-width:1024px) and (max-width:1279px) {
+  .pc-home .desk-layout {height:auto;grid-template-columns:minmax(0,1fr)}
+  .pc-home .pc-center {height:max(620px, calc(100dvh - 101px))}
+  .pc-home .desk-layout .desk-side {display:grid;grid-template-columns:1fr 1fr;height:400px}
+  .pc-home .book-head .width-toggle {display:none}
 }

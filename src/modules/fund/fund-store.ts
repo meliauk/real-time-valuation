@@ -80,6 +80,21 @@ export const useFundStore = defineStore('fund', () => {
   // ===== 基础状态 =====
   /** 用户关注的基金代码列表 */
   const fundCodes = ref<string[]>([])
+  const pinnedCodes = ref<string[]>([])
+  const pinRanks = computed(() => new Map(pinnedCodes.value.map((code, index) => [code, index])))
+
+  function setPinned(codes: string[], pinned: boolean): boolean {
+    const selected = new Set(codes)
+    const known = new Set(fundCodes.value)
+    const next = pinned
+      ? [...Array.from(selected).filter(code => known.has(code) && !pinRanks.value.has(code)), ...pinnedCodes.value]
+      : pinnedCodes.value.filter(code => !selected.has(code))
+    if (next.length === pinnedCodes.value.length) return true
+    if (!saveJSON(STORAGE_KEYS.PINNED_FUNDS, next)) return false
+    pinnedCodes.value = next
+    markChanged()
+    return true
+  }
   /** 基金代码→名称映射（搜索/目录/估值多源填充）。fundgz 失败时兜底显示名称，避免列表里只剩"基金(code)"。 */
   const fundNameMap = ref<Record<string, string>>({})
   /** 估值数据映射 - key 为基金代码 */
@@ -172,6 +187,10 @@ export const useFundStore = defineStore('fund', () => {
   }
 
   function removeFund(code: string): void {
+    if (pinRanks.value.has(code)) {
+      pinnedCodes.value = pinnedCodes.value.filter(c => c !== code)
+      saveJSON(STORAGE_KEYS.PINNED_FUNDS, pinnedCodes.value)
+    }
     fundCodes.value = fundCodes.value.filter(c => c !== code)
     persistFundCodes()
   }
@@ -230,6 +249,9 @@ export const useFundStore = defineStore('fund', () => {
   function restoreFundCodes(): void {
     const codes = loadJSON<string[]>(STORAGE_KEYS.FUND_CODES, [])
     fundCodes.value = codes.filter(c => isValidFundCode(c))
+    const pins = loadJSON<unknown>(STORAGE_KEYS.PINNED_FUNDS, [])
+    const known = new Set(fundCodes.value)
+    pinnedCodes.value = Array.isArray(pins) ? [...new Set(pins.filter(code => known.has(code)))] : []
   }
 
   /** 恢复基金名称映射（启动预热，避免列表首屏只剩"基金(code)"） */
@@ -1249,7 +1271,7 @@ export const useFundStore = defineStore('fund', () => {
 
   return {
     // 状态
-    fundCodes, fundNameMap, valuationMap, estimatedGszzlMap, stockPrevDayCache, stockRealtimeCache,
+    fundCodes, pinnedCodes, pinRanks, setPinned, fundNameMap, valuationMap, estimatedGszzlMap, stockPrevDayCache, stockRealtimeCache,
     t1HoldingsCache, estimatedHoldingsCache, intradayMap, refreshStatus,
     lastRefreshTime, lastRefreshDate, viewMode, sortField, sortDirection, columnConfig,
     t2HintPending, periodReturnsMap, consecutiveDaysMap,

@@ -142,7 +142,7 @@ interface SyncResult {
 export const currentRevision = () => pageVersion
 
 async function saveSnapshot(expected: number, payload: unknown, token: string) {
-  const origin = String(import.meta.env.VITE_SYNC_API_URL ?? '').replace(/\/$/, '')
+  const origin = String(import.meta.env.VITE_SYNC_API_URL ?? (import.meta.env.PROD ? 'https://fund-api.v0710.top' : '')).replace(/\/$/, '')
   if (!origin) return request('/rest/v1/rpc/save_snapshot', { expected, payload }, token)
   const url = new URL(origin)
   if (url.origin !== origin || (url.protocol !== 'https:' && url.hostname !== '127.0.0.1')) throw Error()

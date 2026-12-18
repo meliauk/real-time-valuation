@@ -11,13 +11,22 @@
           <span class="countdown-text">{{ countdown }}s</span>
         </button>
     </DeskHeader>
-    <div class="desk-layout">
+    <div class="desk-layout" :class="{ 'is-wide': wideList && sortedFundRows.length }">
       <main class="pc-center">
         <DashboardStats :stats="dashboardStats" :pc-mode="true" />
         <section class="pc-fund-list">
           <div class="book-head">
             <h2>我的基金 <small>{{ sortedFundRows.length }}</small></h2>
-      <router-link v-if="syncState" class="sync-pill" role="status" to="/settings/data" :class="{ saved: syncState === '已同步' }">{{ syncState }}</router-link>
+            <router-link v-if="syncState" class="sync-pill" role="status" to="/settings/data" :class="{ saved: syncState === '已同步' }">{{ syncState }}</router-link>
+            <button v-if="sortedFundRows.length" type="button" class="width-toggle"
+              :aria-pressed="wideList" aria-controls="market-sidebar" @click="wideList = !wideList">
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="2" y="3" width="16" height="14" rx="2"/>
+                <path v-if="wideList" d="M12 3v14M6 7l3 3-3 3"/>
+                <path v-else d="M7 7l-3 3 3 3m6-6 3 3-3 3"/>
+              </svg>
+              {{ wideList ? '恢复侧栏' : '展开列表' }}
+            </button>
             <router-link to="/manage" v-if="sortedFundRows.length">管理基金</router-link>
             <button v-if="sortedFundRows.length" @click="searchBar?.expand()">＋ 添加基金</button>
           </div>
@@ -35,7 +44,7 @@
         />
         </section>
       </main>
-      <aside class="desk-side">
+      <aside id="market-sidebar" class="desk-side">
         <IndexBarPC />
         <section class="desk-sector">
           <h2>基金与行业</h2>
@@ -73,6 +82,7 @@ import type { ViewMode, SortField, SortDirection } from '@/modules/fund/fund-typ
 const fundStore = useFundStore()
 const holdingStore = useHoldingStore()
 const settingsStore = useSettingsStore()
+const wideList = ref(false)
 const searchBar = ref<InstanceType<typeof SearchBar>>()
 const { sortedFundRows, dashboardStats, refreshData } = useFundData()
 const { maybePromptLoad } = useCloudSync()

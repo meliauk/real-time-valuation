@@ -193,7 +193,11 @@ export function useFundData() {
     const rows = [...fundRows.value]
     const field = fundStore.sortField
     const dir = fundStore.sortDirection === 'asc' ? 1 : -1
+    const pins = fundStore.pinRanks
     rows.sort((a, b) => {
+      const rankA = pins.get(a.fundCode) ?? pins.size
+      const rankB = pins.get(b.fundCode) ?? pins.size
+      if (rankA !== rankB) return rankA - rankB
       const valA = (a as any)[field] ?? 0
       const valB = (b as any)[field] ?? 0
       if (typeof valA === 'string') return valA.localeCompare(valB) * dir

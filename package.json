@@ -5,6 +5,10 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "dev:local": "node scripts/dev-private.mjs",
+    "sync:deploy": "python -B scripts/production_sync.py deploy",
+    "sync:status": "python -X utf8 -B scripts/sync_status.py",
+    "sync:check": "python -B scripts/production_sync.py check",
     "bench:home": "node scripts/bench-home.mjs",
     "dev": "vite --host 127.0.0.1 --port 18595",
     "build": "vue-tsc --noEmit && vite build",

@@ -126,8 +126,8 @@ const clearOptions = ref<ClearOption[]>([
   {
     key: 'funds',
     label: '自选基金',
-    desc: '关注的基金代码列表',
-    keys: [STORAGE_KEYS.FUND_CODES],
+    desc: '关注的基金列表和置顶顺序',
+    keys: [STORAGE_KEYS.FUND_CODES, STORAGE_KEYS.PINNED_FUNDS],
   },
   {
     key: 'holdings',
@@ -211,6 +211,7 @@ function executeClearData(): void {
     if (checkedKeys.has('funds')) {
       const fundStore = useFundStore()
       fundStore.fundCodes = []
+      fundStore.pinnedCodes = []
       fundStore.fundNameMap = {}
     }
     if (checkedKeys.has('holdings')) {

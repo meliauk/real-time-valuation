@@ -49,5 +49,9 @@ export function queue(redis: Redis, namespace: string) {
     if (!result || result.some(([error]) => error)) throw Error('Queue acknowledgement failed')
     return true
   }
-  return { submit, consume }
+  async function counts() {
+    const [pending, retrying] = await Promise.all([redis.zcard(due), redis.hlen(attempts)])
+    return { pending, retrying }
+  }
+  return { submit, consume, counts }
 }

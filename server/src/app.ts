@@ -16,7 +16,7 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
   const redis = connectRedis(cfg)
   const namespace = createHash('sha256').update(cfg.url).digest('hex').slice(0, 12)
   const tasks = cfg.sync && redis ? queue(redis, namespace) : undefined
-  let stop: (() => void) | undefined
+  let worker: ReturnType<typeof startWorker> | undefined
   const funds = new FundData(provider, 'jgb:v1:' + provider.name + ':' + namespace, redis)
   const code = { type: 'string', pattern: '^[0-9]{6}$' }
   const mode = cfg.mode
@@ -25,9 +25,19 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
     reply.code(status).send({ error: status === 429 ? 'RATE_LIMIT' : status >= 500 ? 'INTERNAL' : 'INVALID_REQUEST' })
   })
   app.setNotFoundHandler((_, reply) => reply.code(404).send({ error: 'NOT_FOUND' }))
-  app.get('/health', async () => ({
-    status: 'alive', mode, redis: redis?.status ?? 'off', stats: funds.stats,
-  }))
+  app.get('/health', async (_, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const counts = tasks && redis?.status === 'ready'
+      ? await tasks.counts().catch(() => null) : null
+    return {
+      status: 'alive', mode, redis: redis?.status ?? 'off', stats: funds.stats,
+      sync: {
+        enabled: cfg.sync, queueEnabled: Boolean(tasks),
+        workerRunning: Boolean(counts && worker?.running()),
+        pending: counts?.pending ?? null, retrying: counts?.retrying ?? null,
+      },
+    }
+  })
   // 先安装限流插件，再在子作用域注册所有数据路由。
   app.register(async routes => {
     if (cfg.sync) routes.post<{ Body: { expected: number; payload: Record<string, unknown> } }>('/api/v1/sync', {
@@ -73,7 +83,7 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
   })
   let timer: NodeJS.Timeout | undefined
   app.addHook('onReady', async () => {
-    if (tasks) stop = startWorker(cfg, tasks, () => app.log.warn('Queue worker unavailable or retry pending'))
+    if (tasks) worker = startWorker(cfg, tasks, () => app.log.warn('Queue worker unavailable or retry pending'))
     if (!cfg.hot.length || mode === 'disabled') return
     const run = () => void funds.warm(cfg.hot).catch(() => app.log.warn('Warmup failed'))
     timer = setInterval(run, cfg.interval)
@@ -81,7 +91,7 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
     run()
   })
   app.addHook('onClose', async () => {
-    stop?.()
+    worker?.stop()
     clearInterval(timer)
     redis?.disconnect()
   })

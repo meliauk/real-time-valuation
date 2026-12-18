@@ -14,11 +14,13 @@ export async function saveJob(cfg: Config, job: Job) {
 
 export function startWorker(cfg: Config, tasks: ReturnType<typeof queue>, warn: () => void) {
   let stopped = false
+  let lastPoll = 0
   let timer: NodeJS.Timeout
   async function tick() {
     let delay = 200
     try {
       if (await tasks.consume(job => saveJob(cfg, job))) delay = 0
+      lastPoll = Date.now()
     } catch {
       warn()
       delay = 2000
@@ -26,8 +28,11 @@ export function startWorker(cfg: Config, tasks: ReturnType<typeof queue>, warn: 
     if (!stopped) timer = setTimeout(tick, delay).unref()
   }
   void tick()
-  return () => {
-    stopped = true
-    clearTimeout(timer)
+  return {
+    running: () => !stopped && lastPoll > 0 && Date.now() - lastPoll < 15000,
+    stop() {
+      stopped = true
+      clearTimeout(timer)
+    },
   }
 }

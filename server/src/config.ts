@@ -17,15 +17,17 @@ export function config(env: NodeJS.ProcessEnv) {
   if (mode === 'supabase' && (!key.startsWith('sb_secret_') || !url.startsWith('https://') || new URL(url).origin !== url)) {
     throw Error('Expected Supabase HTTPS origin and server secret key')
   }
-  if (env.REDIS_ENABLED && !['true','false'].includes(env.REDIS_ENABLED)) throw Error('Invalid REDIS_ENABLED')
-  const redis = env.REDIS_ENABLED === 'true'
+  if (env.REDIS_ENABLED !== undefined && !['true','false'].includes(env.REDIS_ENABLED)) throw Error('Invalid REDIS_ENABLED')
+  if (env.SYNC_ENABLED !== undefined && !['true','false'].includes(env.SYNC_ENABLED)) throw Error('Invalid SYNC_ENABLED')
+  const productionSync = production && mode === 'supabase'
+  const sync = env.SYNC_ENABLED === undefined ? productionSync : env.SYNC_ENABLED === 'true'
+  const redis = env.REDIS_ENABLED === undefined ? productionSync && sync : env.REDIS_ENABLED === 'true'
   if (production && redis && !env.REDIS_PASSWORD) throw Error('Missing REDIS_PASSWORD')
   // Redis 主机地址：默认本机回环，跨服务器部署时填对端地址
   const redisHost = env.REDIS_HOST ?? '127.0.0.1'
   if (!/^[A-Za-z0-9.:-]{1,253}$/.test(redisHost)) throw Error('Invalid REDIS_HOST')
   const hot = [...new Set((env.HOT_FUNDS || '').split(',').map(s => s.trim()).filter(Boolean))]
   if (hot.length > 100 || hot.some(c => !/^\d{6}$/.test(c))) throw Error('Invalid HOT_FUNDS')
-  const sync = env.SYNC_ENABLED === 'true'
   if (sync && mode !== 'supabase') throw Error('Sync requires Supabase mode')
   return {
     sync, production, mode, origin, url, key, hot, redis,

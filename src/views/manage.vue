@@ -29,6 +29,8 @@
           <span v-if="selectedCodes.length > 0" class="batch-count">已选 {{ selectedCodes.length }} 项</span>
         </div>
         <div class="batch-actions" v-if="selectedCodes.length > 0">
+          <button v-if="selectedCodes.some(code => !fundStore.pinRanks.has(code))" class="batch-btn batch-pin" @click="batchPin(true)">置顶</button>
+          <button v-if="selectedCodes.some(code => fundStore.pinRanks.has(code))" class="batch-btn batch-pin" @click="batchPin(false)">取消置顶</button>
           <button class="batch-btn" @click="batchClear">清空持仓</button>
           <button class="batch-btn batch-del-btn" @click="batchDelete">删除基金</button>
         </div>
@@ -43,7 +45,7 @@
             </div>
             <div class="card-info">
               <span class="card-name">{{ fundStore.resolveFundName(code) }}</span>
-              <span class="card-code-badge font-number">{{ code }}</span>
+              <span class="card-code-badge font-number">{{ code }}<span v-if="fundStore.pinRanks.has(code)" class="pin-label"> · 已置顶</span></span>
             </div>
             <div class="card-data">
               <span v-if="getHoldingAmount(code) > 0" class="card-holding font-number">
@@ -155,6 +157,15 @@ const holdingStore = useHoldingStore()
 
 // ===== 批量选择 =====
 const selectedCodes = ref<string[]>([])
+
+function batchPin(pinned: boolean) {
+  if (!fundStore.setPinned(selectedCodes.value, pinned)) {
+    ElMessage.error('置顶状态保存失败，请检查存储空间')
+    return
+  }
+  selectedCodes.value = []
+  ElMessage.success(pinned ? '已置顶' : '已取消置顶')
+}
 
 const allSelected = computed(() =>
   fundStore.fundCodes.length > 0 && selectedCodes.value.length === fundStore.fundCodes.length
@@ -597,6 +608,9 @@ async function confirmDelete(code: string): Promise<void> {
 
 .manage-body > * { flex: none; }
 .batch-bar, .card-btns { flex-wrap: wrap; }
+.batch-actions {flex-wrap:wrap}
+.batch-btn.batch-pin,.pin-label {color:var(--color-primary)}
+.batch-btn.batch-pin {background:color-mix(in srgb,var(--color-primary) 9%,transparent)}
 .card-info, .card-data { min-width: 0; }
 @media (min-width: 1024px) {
   .fund-cards { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }

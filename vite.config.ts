@@ -50,6 +50,9 @@ export default defineConfig(({ command }) => {
     server: {
       host: '127.0.0.1',
       port: 18595,
+      fs: {
+        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.private/**', '**/.git/**'],
+      },
       proxy: {
         '/api/glm': {
           target: 'https://open.bigmodel.cn',

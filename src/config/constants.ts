@@ -15,6 +15,7 @@
 export const STORAGE_KEYS = {
   /** 用户关注的基金代码列表 */
   FUND_CODES: 'jgb_fund_codes',
+  PINNED_FUNDS: 'jgb_pinned_funds',
   /** 基金代码→名称映射（搜索/目录/估值多源填充，供 fundgz 失败时兜底显示名称） */
   FUND_NAMES: 'jgb_fund_names',
   /** 全量基金代码目录缓存（24h） */

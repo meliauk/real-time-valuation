@@ -103,7 +103,7 @@
                 :key="row.fundCode"
                 :data-fund-row="row.fundCode"
                 class="fund-row"
-                :class="{ 'longpress-active': popup.visible && popup.fundCode === row.fundCode }"
+                :class="{ 'is-pinned': fundStore.pinRanks.has(row.fundCode), 'longpress-active': popup.visible && popup.fundCode === row.fundCode }"
                 @click="handleRowClick(row.fundCode)"
                 @mouseenter="preloadFundDetail('full')"
                 @touchstart.passive="onTouchStart($event, row.fundCode)"
@@ -116,6 +116,7 @@
                 <td class="col-ctrl fund-ctrl-cell sticky-col">
                   <div class="ctrl-stack">
                     <div class="ctrl-name-row">
+                      <FundPin :pinned="fundStore.pinRanks.has(row.fundCode)" :name="row.fundName" @toggle="togglePin(row.fundCode)" />
                       <span v-if="row.consecutiveDays && (row.consecutiveDays.direction === 'up' || row.consecutiveDays.direction === 'down')" :class="['consecutive-badge', row.consecutiveDays.direction === 'up' ? 'cons-up' : 'cons-down']"><span class="cons-arrow">{{ row.consecutiveDays.direction === 'up' ? '↑' : '↓' }}</span><span class="cons-num">{{ row.consecutiveDays.count }}</span></span>
                       <span class="ctrl-name" :title="row.fundName + ' · ' + row.fundCode">{{ pcMode ? row.fundName : truncateName(row.fundName) }}</span>
                     </div>
@@ -153,7 +154,7 @@
                       <span v-if="row.hasTodayData" :class="['dual-sub font-number', row.changeRate > 0 ? 'text-rise' : row.changeRate < 0 ? 'text-fall' : 'text-flat', !p.todayRate && 'privacy-blur']">
                         {{ row.changeRate > 0 ? '+' : '' }}{{ row.changeRate.toFixed(2) }}%
                       </span>
-                      <span v-else class="dual-sub font-number text-muted">--</span>
+                      <span v-else-if="!pcMode" class="dual-sub font-number text-muted">--</span>
                     </div>
                   </template>
                   <div v-else class="dual-row">
@@ -179,7 +180,7 @@
                   </template>
                   <div v-else class="dual-row">
                     <span class="dual-main font-number text-muted">--</span>
-                    <span class="dual-sub font-number text-muted">--</span>
+                    <span v-if="!pcMode" class="dual-sub font-number text-muted">--</span>
                   </div>
                 </td>
 
@@ -187,7 +188,7 @@
                 <td class="col-lastNetValue">
                   <div class="dual-row">
                     <span class="dual-main font-number">{{ row.currentNav > 0 ? row.currentNav.toFixed(4) : '--' }}</span>
-                    <span v-if="row.netChangeRate == null" class="dual-sub">--</span>
+                    <span v-if="row.netChangeRate == null" v-show="!pcMode || row.currentNav > 0" class="dual-sub">--</span>
                     <span v-else :class="['dual-sub font-number', row.netChangeRate > 0 ? 'text-rise' : row.netChangeRate < 0 ? 'text-fall' : 'text-flat']">
                       {{ row.netChangeRate > 0 ? '+' : '' }}{{ row.netChangeRate.toFixed(2) }}%
                     </span>
@@ -198,7 +199,7 @@
                   <span v-if="val !== null" :class="['period-val font-number', val > 0 ? 'text-rise' : val < 0 ? 'text-fall' : 'text-flat']">
                     {{ val > 0 ? '+' : '' }}{{ val.toFixed(2) }}%
                   </span>
-                  <span v-else class="period-val font-number text-muted">--</span>
+                  <span v-else class="period-val font-number text-muted">—</span>
                 </td>
               </tr>
             </tbody>
@@ -210,7 +211,7 @@
       <div v-if="viewMode === 'card'" class="card-view">
         <!-- 卡片视图工具栏已移至 list-body 外层，固定不随滚动隐藏 -->
 
-        <div v-for="row in visibleRows" :key="row.fundCode" :data-fund-row="row.fundCode" class="fund-card" :class="{ 'longpress-active': popup.visible && popup.fundCode === row.fundCode }" @click="handleCardClick(row.fundCode)" @mouseenter="preloadFundDetail('full')" @touchstart.passive="onTouchStart($event, row.fundCode)" @touchmove.passive="onTouchMove($event)" @touchend="onTouchEnd($event)" @mouseleave="cancelLongPress()" @contextmenu.prevent="onRowContextMenu($event, row.fundCode)">
+        <div v-for="row in visibleRows" :key="row.fundCode" :data-fund-row="row.fundCode" class="fund-card" :class="{ 'is-pinned': fundStore.pinRanks.has(row.fundCode), 'longpress-active': popup.visible && popup.fundCode === row.fundCode }" @click="handleCardClick(row.fundCode)" @mouseenter="preloadFundDetail('full')" @touchstart.passive="onTouchStart($event, row.fundCode)" @touchmove.passive="onTouchMove($event)" @touchend="onTouchEnd($event)" @mouseleave="cancelLongPress()" @contextmenu.prevent="onRowContextMenu($event, row.fundCode)">
           <div class="card-top">
             <div class="card-identity">
               <span class="card-name-wrap">
@@ -271,6 +272,7 @@
           </div>
 
           <div class="card-bottom">
+            <FundPin :pinned="fundStore.pinRanks.has(row.fundCode)" :name="row.fundName" @toggle="togglePin(row.fundCode)" />
             <span v-if="pendingBadge(row.fundCode)" class="card-pending-badge" :class="pendingBadge(row.fundCode)!.cls">{{ pendingBadge(row.fundCode)!.text }}</span>
             <span class="card-time text-muted">{{ formatDate(row.valuationTime) }}</span>
             <button class="card-del" @click.stop="$emit('removeFund', row.fundCode)" title="删除">
@@ -288,6 +290,12 @@
       <div v-if="popup.visible" class="longpress-halo" :style="haloStyle"></div>
       <div v-if="popup.visible" class="longpress-popup" :class="{ 'popup-above': popup.placement === 'above' }" :style="{ left: popup.x + 'px', top: popup.y + 'px' }">
         <span class="popup-arrow" :style="{ left: popup.arrowX + 'px', marginLeft: '0' }"></span>
+        <button class="popup-btn popup-pin" @click.stop="togglePin(popup.fundCode)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3h8l-1 7 4 4v1H5v-1l4-4zM12 15v6"/>
+          </svg>
+          {{ fundStore.pinRanks.has(popup.fundCode) ? '取消置顶' : '置顶基金' }}
+        </button>
         <button class="popup-btn popup-copy" @click.stop="handlePopupCopy">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
@@ -346,6 +354,8 @@ import { preloadFundDetail } from '@/modules/fund/prefetch-fund-detail'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { copyText, fundRowToTsv, fundRowsToTsv } from '@/shared/utils/clipboard-text'
 
+import FundPin from './fund-pin.vue'
+import { useFundStore } from '@/modules/fund/fund-store'
 import PortfolioEmpty from './portfolio-empty.vue'
 
 const props = defineProps({
@@ -367,6 +377,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const fundStore = useFundStore()
 const settingsStore = useSettingsStore()
 const holdingStore = useHoldingStore()
 const p = computed(() => settingsStore.privacy)
@@ -527,7 +538,7 @@ const longPressTriggered = ref(false)
 const suppressClickClose = ref(false)
 
 const POPUP_WIDTH = 156
-const POPUP_HEIGHT = 176
+const POPUP_HEIGHT = 222
 const ARROW_SIZE = 8
 const GAP = 8
 const EDGE_MARGIN = 8
@@ -602,6 +613,17 @@ function openPopupAt(fundCode: string, anchor?: { x: number; y: number }): void 
   suppressClickClose.value = true
 }
 
+function togglePin(code: string) {
+  hidePopup()
+  longPressTriggered.value = false
+  const pin = !fundStore.pinRanks.has(code)
+  if (!fundStore.setPinned([code], pin)) {
+    ElMessage.error('置顶状态保存失败，请检查存储空间')
+    return
+  }
+  ElMessage.success(pin ? '已置顶' : '已取消置顶')
+}
+
 function hidePopup(): void {
   popup.value.visible = false
   haloStyle.value = {}
@@ -669,6 +691,7 @@ async function copyAllRows(): Promise<void> {
 }
 
 function onDocumentClick(_e: MouseEvent): void {
+  if (_e.target instanceof Element && _e.target.closest('.longpress-popup')) return
   // 桌面端长按弹窗显示后，鼠标释放产生的 tail click 会先到达这里（capture 阶段）。
   // 吸收这一次，保留弹窗等待用户点击按钮；后续真实点击走正常关闭逻辑。
   if (suppressClickClose.value) { suppressClickClose.value = false; return }
@@ -806,6 +829,11 @@ onUnmounted(() => {
   border-right: 1px solid var(--border-default);
 }
 
+.fund-row.is-pinned .sticky-col {box-shadow:inset 3px 0 var(--color-primary)}
+.fund-card.is-pinned {box-shadow:inset 3px 0 var(--color-primary)}
+.fund-list-container:not(.pc-mode) .ctrl-name-row {gap:2px}
+.fund-list-container:not(.pc-mode) .ctrl-name-row :deep(.fund-pin) {width:23px;margin-left:-4px}
+.fund-list-container:not(.pc-mode) .is-pinned .consecutive-badge {padding-inline:2px}
 .fund-row { cursor: pointer; transition: background var(--transition-fast); }
 .fund-row:hover td { background: var(--bg-card-hover) !important; }
 /* 仅触屏禁用文本选择：长按要弹自定义菜单，而浏览器默认的长按选文本会抢先弹出
@@ -1182,17 +1210,55 @@ onUnmounted(() => {
 .fund-list-container.pc-mode .list-body {
   padding-bottom: 0;
 }
-.fund-list-container.pc-mode .col-ctrl {
-  width: 300px;
+.pc-mode .fund-table {
+  min-width:870px;
+  border-collapse:separate;
+  border-spacing:0;
+  font-variant-numeric:tabular-nums;
 }
-.fund-list-container.pc-mode .col-todayProfit {
-  width: calc((100% - 190px) / 3);
+.pc-mode .list-body { container-type:inline-size }
+.pc-mode .table-scroll { overflow:visible; backdrop-filter:none }
+.pc-mode .fund-table :is(th,td) {padding-inline:clamp(6px, .85cqw, 16px)}
+.pc-mode .fund-table .col-ctrl {width:25%;padding-left:clamp(14px,1.65cqw,26px)}
+.pc-mode .fund-table :is(.col-todayProfit,.col-totalProfit) {width:12%}
+.pc-mode .fund-table .col-lastNetValue {width:10%;border-right:1px solid var(--border-default)}
+.pc-mode .fund-table th {height:42px;font-size:13px;font-weight:500;z-index:4}
+.pc-mode .fund-table th.sticky-col-header {z-index:5}
+.pc-mode .fund-table .ctrl-header {padding:0;gap:5px}
+.pc-mode .fund-table td {height:66px;padding-block:9px}
+.pc-mode .ctrl-stack {flex-flow:row wrap;align-items:center;gap:5px 8px}
+.pc-mode .ctrl-name-row {width:100%}
+.pc-mode .fund-table .ctrl-holding-row {flex:1 0 auto;flex-wrap:wrap;max-width:100%;margin:0;gap:3px 8px}
+.pc-mode .ctrl-status-row {max-width:100%}
+.pc-mode .ctrl-updated {color:var(--text-secondary);background:var(--bg-surface);border:0;font-size:11px;border-radius:4px}
+.pc-mode .fund-table .text-rise {color:var(--color-rise)}
+.pc-mode .fund-table .text-fall {color:var(--color-fall)}
+.pc-mode .fund-table .period-val.text-rise {color:color-mix(in srgb,var(--color-rise) 80%,var(--text-primary))}
+.pc-mode .fund-table .period-val.text-fall {color:color-mix(in srgb,var(--color-fall) 80%,var(--text-primary))}
+.pc-mode .fund-table .dual-sub {color:var(--text-secondary)}
+.pc-mode .fund-table .dual-sub.text-rise {color:var(--color-rise)}
+.pc-mode .fund-table .dual-sub.text-fall {color:var(--color-fall)}
+.pc-mode .fund-table .ctrl-holding {font-size:12px;color:var(--text-secondary)}
+.pc-mode .fund-table .ctrl-date {font-size:11px}
+.pc-mode .fund-table .dual-row {gap:4px;line-height:1.25}
+.pc-mode .fund-table .dual-main {font-size:14px;font-weight:550}
+.pc-mode .fund-table .dual-main-profit {font-size:15px;font-weight:650}
+.pc-mode .fund-table .dual-sub {font-size:12px}
+.pc-mode .fund-table .period-val {font-size:13px;font-weight:500}
+.pc-mode .fund-table .text-muted {color:var(--text-muted);opacity:.68;font-weight:400}
+.pc-mode .fund-table tr:nth-child(even) td {
+  background:color-mix(in srgb,var(--paper) 97%,var(--text-primary));
 }
-.fund-list-container.pc-mode .col-totalProfit {
-  width: calc((100% - 190px) / 3);
+.pc-mode .fund-table tr:hover .sticky-col {box-shadow:inset 3px 0 var(--color-primary)}
+@container (max-width:980px) {
+  .pc-mode .fund-table :is(th,td) {padding-inline:5px}
+  .pc-mode .fund-table .period-val {font-size:12px}
+  .pc-mode .fund-table .dual-main-profit {font-size:14px}
 }
-.fund-list-container.pc-mode .col-lastNetValue {
-  width: calc((100% - 190px) / 3);
+@container (min-width:1150px) {
+  .pc-mode .fund-table .period-val {font-size:14px}
+  .pc-mode .fund-table .dual-main-profit {font-size:16px}
+  .pc-mode .fund-table .dual-sub {font-size:13px}
 }
 
 /* ===== 移动端 ===== */
@@ -1311,6 +1377,7 @@ onUnmounted(() => {
   to   { opacity: 1; transform: scale(1); }
 }
 .popup-btn {
+  height:40px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1328,6 +1395,7 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 .popup-btn:active { transform: scale(0.97); }
+.popup-pin:hover {background:var(--bg-card-hover);color:var(--color-primary)}
 .popup-edit:hover { background: rgba(99,102,241,0.12); color: var(--color-primary-light); }
 .popup-clear:hover { background: rgba(245,158,11,0.12); color: #f59e0b; }
 .popup-delete:hover { background: rgba(239,68,68,0.12); color: #f87171; }

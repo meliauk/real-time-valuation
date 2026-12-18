@@ -89,3 +89,25 @@ test('模拟 Redis 连接失败，使用同一个受版本保护的 RPC', async 
   assert.deepEqual(res.json(),{version:0})
   assert.equal(calls.length,2)
 })
+
+test('production Supabase defaults to sync + Redis, explicit switches win', () => {
+  const prod = {...env, NODE_ENV:'production', REDIS_PASSWORD:'fixture'}
+  delete prod.SYNC_ENABLED
+  assert.equal(config(prod).sync,true)
+  assert.equal(config(prod).redis,true)
+  assert.equal(config({...prod,SYNC_ENABLED:'false'}).sync,false)
+  assert.equal(config({...prod,REDIS_ENABLED:'false'}).redis,false)
+  assert.throws(() => config({...prod,SYNC_ENABLED:'typo'}))
+  assert.throws(() => config({...prod,REDIS_PASSWORD:''}))
+  assert.equal(config({NODE_ENV:'production'}).sync,false)
+})
+test('health distinguishes direct writes and unavailable queue counts', async t => {
+  const res = await start(t,env).inject('/health')
+  assert.deepEqual(res.json().sync, {enabled:true,queueEnabled:false,workerRunning:false,pending:null,retrying:null})
+  assert.equal(res.headers['cache-control'],'no-store')
+})
+test('queue counts use metadata only', async () => {
+  const {queue} = await import('../dist/sync-queue.js')
+  const tasks = queue({ zcard:async()=>5, hlen:async()=>2 },'fixture')
+  assert.deepEqual(await tasks.counts(),{pending:5,retrying:2})
+})
