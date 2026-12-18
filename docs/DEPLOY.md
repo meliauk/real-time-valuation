@@ -356,6 +356,7 @@ curl -s http://127.0.0.1:3000/health
 | 1 | [fund-nav.sql](../server/sql/fund-nav.sql) | `fund_nav_public` 与 `fund_nav_latest` 视图 |
 | 2 | [nav-ingestion.sql](../server/sql/nav-ingestion.sql) | `nav_revisions` 与 `import_nav` 函数 |
 | 3 | [user-sync.sql](../server/sql/user-sync.sql) | `account_snapshots` 与 `save_snapshot` 函数，并撤销旧 `user_configs` 客户端权限 |
+| 4 | [user-sync-queue.sql](../server/sql/user-sync-queue.sql) | `apply_queued_snapshot` 函数，供服务端同步队列写入 |
 | 4 | [user-sync-queue.sql](../server/sql/user-sync-queue.sql) | 账号快照队列写入 |
 
 数据库连接（直连被墙时用连接池）：
@@ -412,7 +413,12 @@ journalctl -u fund-api -n 50 --no-pager
 
 # 本机接口
 curl -s http://127.0.0.1:3000/health
-# 期望：{"status":"alive","mode":"supabase","redis":"ready",...}
+# 期望含 "sync":{"enabled":true,"queueEnabled":true,"workerRunning":true}
+
+# 同步接口未带鉴权应返回 401（说明接口在线且鉴权生效）
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' \
+  -d '{"expected":0,"payload":{"probe":true}}' \
+  --resolve fund-api.v0710.top:443:127.0.0.1 https://fund-api.v0710.top/api/v1/sync
 
 # 经 Nginx（绕开 DNS）
 curl -s --resolve fund.v0710.top:443:127.0.0.1 https://fund.v0710.top/health
