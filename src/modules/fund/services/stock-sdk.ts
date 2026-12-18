@@ -1,6 +1,7 @@
 import { loadScriptVar } from '@/shared/net/jsonp-main'
 import { getTodayStr } from '../valuation/cn-trading-day'
-import type { RankPage } from './etf-rank'
+import { dailyFlow, etfMarket, type EtfFlow } from './etf-flow'
+import { canKeepRank, type RankPage } from './etf-rank'
 
 export interface TencentNav {
   code: string
@@ -98,23 +99,49 @@ export function compareNav(q: TencentNav, history: { date: string; value: number
   return value === q.nav ? '同日一致' : '同日有差异 · 历史净值 ' + value
 }
 
+async function snapshotFlow(code: string): Promise<EtfFlow> {
+  const symbol = (etfMarket(code) ? 'sh' : 'sz') + code
+  const [item] = await (await sdk()).quotes.fundFlow([symbol])
+  const time = item?.timestamp
+  if (!time || time < Date.UTC(1990, 0) || time > Date.now() + 60000
+      || item.code !== code || !Number.isFinite(item.mainNet) || Math.abs(item.mainNet * 10000) > Number.MAX_SAFE_INTEGER) throw Error('资金流行情异常')
+  const stamp = new Date(time + 8 * 3600000).toISOString()
+  if (stamp.slice(0, 10) !== getTodayStr() || stamp.slice(0, 10).replace(/-/g, '') !== item.date) {
+    throw Error('非当日资金流快照')
+  }
+  return { yuan: Math.round(item.mainNet * 1e6) / 100, time: stamp.slice(0, 19).replace('T', ' '), kind: 'snapshot' }
+}
+
 let inFlight = 0
-export const getEtfFlow = cached(15000, async code => {
-  if (!/^[15]\d{5}$/.test(code) || inFlight >= 3) throw Error('暂无法查询')
+const lastFlow = new Map<string, { at: number; flow: EtfFlow }>()
+const queryFlow = cached(15000, async code => {
+  etfMarket(code)
+  if (inFlight >= 3) throw Error('查询较多，请稍后重试')
   inFlight++
   try {
-    const symbol = (code.startsWith('5') ? 'sh' : 'sz') + code
-    const [item] = await (await sdk()).quotes.fundFlow([symbol])
-    const time = item?.timestamp
-    if (!time || time < Date.UTC(1990, 0) || time > Date.now() + 60000
-        || item.code !== code || !Number.isFinite(item.mainNet)) throw Error('资金流行情异常')
-    const stamp = new Date(time + 8 * 3600000).toISOString()
-    if (stamp.slice(0, 10).replace(/-/g, '') !== item.date) throw Error('资金流日期异常')
-    return { yuan: item.mainNet * 10000, time: stamp.slice(0, 19).replace('T', ' ') }
+    const flow = await snapshotFlow(code).catch(() => dailyFlow(code))
+    const last = lastFlow.get(code)
+    if (last && canKeepRank(last.at) && last.flow.time.slice(0, 10) > flow.time.slice(0, 10)) {
+      throw Error('资金流日期倒退')
+    }
+    lastFlow.delete(code)
+    if (lastFlow.size >= 100) lastFlow.delete(lastFlow.keys().next().value!)
+    lastFlow.set(code, { at: Date.now(), flow })
+    return flow
   } finally {
     inFlight--
   }
 })
+
+export async function getEtfFlow(code: string, force = false): Promise<EtfFlow> {
+  const last = lastFlow.get(code)
+  try {
+    return await queryFlow(code, force || Boolean(last && !canKeepRank(last.at)))
+  } catch (error) {
+    if (last && canKeepRank(last.at)) return { ...last.flow, stale: true }
+    throw error
+  }
+}
 
 async function eastIndustry(): Promise<RankPage> {
   const snapshot = { total: 0 }

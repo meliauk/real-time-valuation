@@ -12,7 +12,7 @@
         </div>
         <div class="about-row">
           <span>GitHub 源码</span>
-          <a class="about-value about-link" href="https://github.com/L-newbie/real-time-valuation" target="_blank" rel="noopener noreferrer">
+          <a class="about-value about-link" href="https://github.com/meliauk/real-time-valuation" target="_blank" rel="noopener noreferrer">
             https://github.com/L-newbie/real-time-valuation
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M7 17L17 7" />

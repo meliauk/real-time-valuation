@@ -99,7 +99,11 @@
             {{ rateText(item.rate) }}
           </span>
           <div v-if="market === 'onboard' && flowCode === item.code" class="flow-note" role="status">
-            东方财富 · 延时 · {{ flowNote }}
+            <div v-if="tradeNote">{{ tradeNote }}</div>
+            {{ flowNote }}
+            <a class="flow-button" :href="'https://data.eastmoney.com/zjlx/' + item.code + '.html'"
+              target="_blank" rel="noopener noreferrer">查看东财 ↗</a>
+            <button v-if="flowFailed" class="flow-button" @click="loadFlow(item.code, true)">重试</button>
           </div>
         </div>
       </div>
@@ -125,7 +129,9 @@
 defineOptions({ name: 'SectorFull' })
 
 import { ref, computed, watch, onActivated, onDeactivated, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { getBeijingTodayStr } from '@/shared/utils/date-format'
 import { STORAGE_KEYS } from '@/config/constants'
+import { getTradeWindow } from '@/modules/fund/services/etf-flow'
 import { getEtfFlow, getIndustryRank } from '@/modules/fund/services/stock-sdk'
 import { PAGE_SIZE, canKeepRank, getRank, rankInterval, MAX_ROWS, type MetricKey, type EtfRow, type RankPage } from '@/modules/fund/services/etf-rank'
 import { useSettingsStore } from '@/modules/settings/settings-store'
@@ -253,17 +259,45 @@ function schedule() {
 
 const flowCode = ref('')
 const flowNote = ref('')
+const tradeNote = ref('')
+const flowFailed = ref(false)
 let flowRequest = 0
-async function toggleFlow(code: string) {
-  const request = ++flowRequest
+function toggleFlow(code: string) {
+  flowRequest++
   flowCode.value = flowCode.value === code ? '' : code
-  if (!flowCode.value) return
-  flowNote.value = '查询中…'
+  if (flowCode.value) void loadFlow(code)
+}
+
+async function loadFlow(code: string, force = false) {
+  const request = ++flowRequest
+  flowFailed.value = false
+  flowNote.value = '正在查询主力净额…'
+  tradeNote.value = ''
+  void getTradeWindow(code).then(({ date, start, end, buy, sell }) => {
+    if (request !== flowRequest) return
+    tradeNote.value = '腾讯财经 · ' + date + ' ' + start + '–' + end
+      + ' · 区间主动买卖净额 ' + flowText(buy - sell) + '元（不含中性成交）'
+  }).catch(() => {
+    if (request === flowRequest) tradeNote.value = '腾讯财经 · 区间成交明细不足或连接失败'
+  })
   try {
-    const flow = await getEtfFlow(code)
-    if (request === flowRequest) flowNote.value = '主力净流入 ' + flowText(flow.yuan) + '元 · ' + flow.time
-  } catch {
-    if (request === flowRequest) flowNote.value = '暂无资金流数据'
+    const row = rows.value.find(item => item.code === code)
+    const snapshot = firstPage.value
+    const flow = !force && snapshot?.source === '东方财富' && canKeepRank(snapshot.fetchedAt)
+      && Date.now() - snapshot.fetchedAt < 15000 && row?.inflow != null && row.quoteTime?.length === 19
+      && row.quoteTime.startsWith(getBeijingTodayStr())
+      ? { yuan: row.inflow, time: row.quoteTime, kind: 'rank', stale: false }
+      : await getEtfFlow(code, force)
+    if (request !== flowRequest) return
+    const kind = flow.kind === 'snapshot' ? '延时快照' : flow.kind === 'rank' ? '榜单快照' : '日线'
+    const label = flow.yuan < 0 ? '主力净流出' : flow.yuan === 0 ? '主力净额' : '主力净流入'
+    flowFailed.value = Boolean(flow.stale)
+    const prefix = flow.stale ? '刷新失败，上次记录 · ' : ''
+    flowNote.value = prefix + '东方财富 · ' + kind + ' · ' + flow.time + ' · ' + label + ' ' + flowText(flow.yuan).replace(/^[+-]/, '') + '元'
+  } catch (error) {
+    if (request !== flowRequest) return
+    flowFailed.value = true
+    flowNote.value = '东财主力净额 · ' + (error instanceof Error ? error.message : '查询失败')
   }
 }
 
@@ -281,7 +315,12 @@ async function refreshRanks(force = false) {
     errorTip.value = ''
     firstPage.value = page
     rows.value = industry ? page.rows.slice(0, PAGE_SIZE) : page.rows
-    if (!rows.value.some(row => row.code === flowCode.value)) flowCode.value = ''
+    if (!rows.value.some(row => row.code === flowCode.value)) {
+      flowRequest++
+      flowCode.value = ''
+    } else if (force) {
+      void loadFlow(flowCode.value)
+    }
     nextPage = 2
     hasMore.value = industry ? page.rows.length > PAGE_SIZE : page.more
   } catch {
@@ -381,7 +420,7 @@ function flowText(v: number | null): string {
   const abs = Math.abs(v)
   if (abs >= 1e8) return `${sign}${(v / 1e8).toFixed(2)}亿`
   if (abs >= 1e4) return `${sign}${(v / 1e4).toFixed(2)}万`
-  return `${sign}${v.toFixed(0)}`
+  return `${sign}${Number.isInteger(v) ? v : v.toFixed(2)}`
 }
 /** 当前维度主数值文本（按 valueField 取 涨跌幅 / 主力净流入） */
 function metricValueText(item: EtfRow): string {

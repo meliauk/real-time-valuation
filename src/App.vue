@@ -38,19 +38,19 @@
       @update:visible="resolveCancel"
     />
 
-    <!-- 启动公告：东财数据限制说明（每次启动 app 弹一次，刷新不弹） -->
     <NoticeModal
-      :visible="startupNoticeVisible"
-      title="数据获取受限通知"
-      tone="warn"
-      confirm-text="我知道了"
-      @update:visible="(v) => { if (!v) closeStartupNotice() }"
-      @close="closeStartupNotice"
+      v-if="update && onHome"
+      :visible="true"
+      title="涨停了 · 最新提交"
+      :desc="update.date + '  ·  ' + update.sha.slice(0, 7)"
+      confirm-text="知道了，开始看盘"
+      @close="dismissUpdate"
     >
-      <p>东方财富近期<strong>收紧了数据开放</strong>，已无法获取并推算基金的完整持仓。</p>
-      <p>受此影响，目前<strong>仅展示前十大持仓股票及其占比</strong>；<strong>实时数据仅基于前十大持仓</strong>进行加权计算，不代表基金整体实时表现。</p>
-      <p>建议<strong>优先使用手机端</strong>访问本应用。Web 端部分数据接口受浏览器跨域与环境限制可能无法正常返回，手机端体验更稳定完整。</p>
-      <p class="notice-thanks">感谢理解与支持。</p>
+      <strong>{{ update.title }}</strong>
+      <ul v-if="update.points.length">
+        <li v-for="(point, i) in update.points" :key="i">{{ point }}</li>
+      </ul>
+      <a :href="update.url" target="_blank" rel="noopener noreferrer">查看完整提交记录 ↗</a>
     </NoticeModal>
   </div>
 </template>
@@ -73,37 +73,25 @@ import { useSettingsStore } from '@/modules/settings/settings-store'
 import { useConfirmState, resolveConfirm, resolveCancel } from '@/composables/use-confirm'
 import { routeLoading } from '@/composables/use-route-loading'
 import { STORAGE_KEYS } from '@/config/constants'
-import { loadString, saveString, hasSessionFlag, setSessionFlag } from '@/shared/cache/local-storage-io'
+import { loadString, saveString } from '@/shared/cache/local-storage-io'
+
+import { latestCommit, type CommitNotice } from '@/shared/version/github-commit'
 
 const route = useRoute()
 const settingsStore = useSettingsStore()
 const confirmState = useConfirmState()
 
-/* 启动公告：每个版本（每次构建发布）只弹一次，同版本内刷新/重启不再弹。
-   原实现用 sessionStorage 每次启动 app 都弹 → 对老用户反复打扰；
-   改为 localStorage 存「已弹过的版本号」，版本号 = __APP_VERSION__
-   （git 短哈希+构建时间戳，vite 每次构建注入、每次发布唯一）：
-     - 首次使用或升级到新版本 → 本地无记录/版本不同 → 弹
-     - 同版本内刷新、重启 → 版本相同 → 不弹
-   ⚠️ 版本号缺失（极端情况）退化为旧行为：每会话弹一次。 */
-const startupNoticeVisible = ref(shouldShowStartupNotice())
+const onHome = computed(() => route.name === 'Home' || route.name === 'PC')
+const update = ref<CommitNotice | null>(null)
+watch(onHome, async active => {
+  if (!active) return
+  const entry = await latestCommit()
+  update.value = entry && entry.sha !== loadString(STORAGE_KEYS.STARTUP_NOTICE_SHOWN) ? entry : null
+}, { immediate: true })
 
-function currentAppVersion(): string {
-  return typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : ''
-}
-
-function shouldShowStartupNotice(): boolean {
-  const v = currentAppVersion()
-  if (!v) return !hasSessionFlag(STORAGE_KEYS.STARTUP_NOTICE_SHOWN)
-  return loadString(STORAGE_KEYS.STARTUP_NOTICE_SHOWN) !== v
-}
-
-/** 公告关闭：记录当前版本已弹，本版本内不再弹 */
-function closeStartupNotice(): void {
-  startupNoticeVisible.value = false
-  const v = currentAppVersion()
-  if (!v) setSessionFlag(STORAGE_KEYS.STARTUP_NOTICE_SHOWN)
-  else saveString(STORAGE_KEYS.STARTUP_NOTICE_SHOWN, v)
+function dismissUpdate() {
+  if (update.value) saveString(STORAGE_KEYS.STARTUP_NOTICE_SHOWN, update.value.sha)
+  update.value = null
 }
 
 /* 全屏视图：隐藏底部导航栏与跑马灯，不保留底部留白。

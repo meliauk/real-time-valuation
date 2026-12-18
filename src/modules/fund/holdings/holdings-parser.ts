@@ -10,7 +10,7 @@
  *   - 代码提取：A股 6 位纯数字 > 港股 4-5 位独立数字串 > 美股纯字母 > 兜底原串。
  *   - emMarketCode：从单元格内 quote.eastmoney.com/unify/r/<emCode>. 链接提取，权威市场标识。
  *   - 占比：取百分号前的数字。
- *   - 跳过"暂无数据"、缺代码+缺名称、占比非法的行。
+ *   - 跳过"暂无数据"、缺代码、占比非法的行。
  */
 
 import type { HoldingDetailItem } from '@/modules/fund/fund-types'
@@ -111,6 +111,7 @@ export function parseHoldingsHtml(content: string): HoldingDetailItem[] {
     return m ? m[1] : undefined
   }
   const results: HoldingDetailItem[] = []
+  const seen = new Map<string, number>()
 
   for (const row of dataRows) {
     const rawTds = (row.match(/<td[\s\S]*?>([\s\S]*?)<\/td>/gi) || [])
@@ -143,22 +144,24 @@ export function parseHoldingsHtml(content: string): HoldingDetailItem[] {
       stockName = ni >= 0 ? tds[ni] : ''
     }
 
-    // 占比列：优先按列下标，缺失时在全行找首个百分比
-    if (idxWeight >= 0 && tds[idxWeight]) {
-      const wm = tds[idxWeight].match(/([\d.]+)\s*%/)
-      ratioStr = wm ? wm[1] : tds[idxWeight]
+    // 有表头时不把其他列的涨幅错当持仓占比。
+    if (idxWeight >= 0) {
+      ratioStr = tds[idxWeight] ?? ''
     } else {
-      const wi = tds.findIndex(txt => /\d+(?:\.\d+)?\s*%/.test(txt))
-      if (wi >= 0) {
-        const wm = tds[wi].match(/([\d.]+)\s*%/)
-        ratioStr = wm ? wm[1] : ''
-      }
+      const candidates = tds.filter(text => /^-?\d+(?:\.\d+)?\s*%$/.test(text))
+      if (candidates.length !== 1) continue
+      ratioStr = candidates[0]
     }
-
-    const ratio = parseFloat(ratioStr)
-    if (!stockCode && !stockName) continue
-    if (!Number.isFinite(ratio)) continue
-
+    const match = ratioStr.match(/^(\d+(?:\.\d+)?)\s*%?$/)
+    if (!match || !stockCode || stockCode === '--') continue
+    const ratio = Number(match[1])
+    if (ratio > 100) continue
+    const key = (emMarketCode ?? '') + ':' + stockCode
+    if (seen.has(key)) {
+      if (seen.get(key) !== ratio) return []
+      continue
+    }
+    seen.set(key, ratio)
     results.push({ stockCode, stockName, ratio, emMarketCode })
   }
 

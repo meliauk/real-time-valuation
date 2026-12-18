@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { loadScriptVar } from '@/shared/net/jsonp-main'
+import { loadScriptVar, jsonpRequest } from '@/shared/net/jsonp-main'
 import { compareNav, getEtfFlow, getIndustryRank, getTencentNav } from '@/modules/fund/services/stock-sdk'
 
-vi.mock('@/shared/net/jsonp-main', () => ({ loadScriptVar: vi.fn() }))
+vi.mock('@/shared/net/jsonp-main', () => ({ loadScriptVar: vi.fn(), genCallbackName: () => 'cb', jsonpRequest: vi.fn().mockRejectedValue(Error('offline')) }))
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
@@ -29,11 +30,13 @@ it('合并腾讯请求，同日仅比较单位净值，忽略涨跌字段及无�
 })
 
 it('东财延时资金流按元展示，缓存同一代码，空值不能补零', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2025-12-15T08:00:00Z'))
   const request = vi.fn(async () => Response.json({
     data: { f57: '510300', f86: Date.parse('2025-12-15T07:00:00Z') / 1000, f137: -12500 },
   }))
   vi.stubGlobal('fetch', request)
-  expect(await getEtfFlow('510300')).toEqual({ yuan: -12500, time: '2025-12-15 15:00:00' })
+  expect(await getEtfFlow('510300')).toEqual({ kind: 'snapshot', yuan: -12500, time: '2025-12-15 15:00:00' })
   await getEtfFlow('510300')
   expect(request).toHaveBeenCalledTimes(1)
   request.mockImplementation(async () => Response.json({ data: { f57: '159981', f86: 1765782000, f137: null } }))
@@ -58,4 +61,18 @@ it('行业快照双向排序复用，缺页后整榜切源，空榜报错', asyn
   expect(backup.source).toBe('新浪财经')
   expect(backup.rows).toHaveLength(1)
   await expect(getIndustryRank(false, true)).rejects.toThrow()
+})
+
+it('快照失败回落日线，刷新失败标记上次记录，过期不继续展示', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2025-12-18T08:00:00Z'))
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(Error('offline')))
+  vi.mocked(jsonpRequest).mockResolvedValueOnce({
+    rc: 0, data: { code: '510050', market: 1, klines: ['2025-12-18,-23311216,-5663510,28974726,-187360944,164049728'] },
+  })
+  const flow = await getEtfFlow('510050')
+  expect(flow).toEqual({ kind: 'daily', yuan: -23311216, time: '2025-12-18' })
+  expect(await getEtfFlow('510050', true)).toEqual({ ...flow, stale: true })
+  vi.setSystemTime(new Date('2025-12-18T08:31:00Z'))
+  await expect(getEtfFlow('510050', true)).rejects.toThrow()
 })

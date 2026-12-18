@@ -1,31 +1,30 @@
-/**
- * 资讯时间解析与格式化
- *
- * 东财时间字段可能是时间戳或日期字符串，需统一解析为 Unix 秒。
- * 时间戳/日期 → Unix 秒；Unix 秒 → 日期字符串 / HH:mm。
- * 所有时间按本地时区（与北京时间一致）。
- */
-
-/** 解析东财时间字段（时间戳秒 或 YYYY-MM-DD HH:mm:ss 字符串）→ Unix 秒，失败 null */
-export function parseEastmoneyTime(timeStr: string): number | null {
-  if (!timeStr) return null
-  // 时间戳（秒）
-  const ts = parseInt(timeStr)
-  if (ts > 1000000000) return ts
-  // 日期字符串 "YYYY-MM-DD HH:mm:ss"
-  const d = new Date(timeStr.replace(/-/g, '/'))
-  if (!isNaN(d.getTime())) return Math.floor(d.getTime() / 1000)
-  return null
+// 数据源未注明时区时，东财按北京时间，rss2json 按 UTC。
+export function parseNewsTime(value: string, zone: '+08:00' | 'Z'): number | null {
+  const raw = value.trim()
+  let ms: number
+  if (/^\d{10}(?:\d{3})?$/.test(raw)) {
+    ms = Number(raw) * (raw.length === 10 ? 1000 : 1)
+  } else {
+    const match = raw.match(/^(\d{4}-\d{2}-\d{2})[ T]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d+)?)?(Z|[+-]\d\d:\d\d)?$/)
+    if (!match || !Number.isFinite(Date.parse(match[1])) || new Date(match[1]).toISOString().slice(0, 10) !== match[1]) return null
+    ms = Date.parse(match[1] + 'T' + match[2] + ':' + match[3] + ':' + (match[4] ?? '00') + (match[5] ?? zone))
+  }
+  return Number.isFinite(ms) && ms <= Date.now() + 60000 ? Math.floor(ms / 1000) : null
 }
 
-/** Unix 秒 → 日期字符串 YYYY-MM-DD */
-export function formatTimestamp(ctime: number): string {
-  const d = new Date(ctime * 1000)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+export function parseEastmoneyTime(value: string) {
+  return parseNewsTime(value, '+08:00')
 }
 
-/** Unix 秒 → HH:mm */
-export function formatTime(ctime: number): string {
-  const d = new Date(ctime * 1000)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+function beijingStamp(ctime: number) {
+  const date = new Date(ctime * 1000 + 28800000)
+  return Number.isFinite(date.getTime()) ? date.toISOString() : ''
+}
+
+export function formatTimestamp(ctime: number) {
+  return beijingStamp(ctime).slice(0, 10)
+}
+
+export function formatTime(ctime: number) {
+  return beijingStamp(ctime).slice(11, 16)
 }

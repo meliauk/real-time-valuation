@@ -1,3 +1,4 @@
+import { createEtfFlow } from './etf-flow.js'
 import { verifiedOwner } from './sync-auth.js'
 import { queue } from './sync-queue.js'
 import { saveJob, startWorker } from './sync-worker.js'
@@ -61,6 +62,19 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
         }
       }
       return { version: await saveJob(cfg, job) }
+    })
+    const etfFlow = createEtfFlow()
+    routes.get<{ Params: { code: string } }>('/api/v1/etf-flow/:code', {
+      schema: { params: { type: 'object', required: ['code'], properties: {
+        code: { type: 'string', pattern: '^[15][0-9]{5}$' },
+      } } },
+    }, async (req, reply) => {
+      if (mode === 'disabled') return reply.code(503).send({ error: 'DATA_DISABLED' })
+      try {
+        return await etfFlow(req.params.code)
+      } catch {
+        return reply.code(503).send({ error: 'FLOW_UNAVAILABLE' })
+      }
     })
     routes.get('/api/v1/funds/:code', {
       schema: { params: { type: 'object', required: ['code'], properties: { code } } },

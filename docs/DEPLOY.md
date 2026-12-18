@@ -1,476 +1,139 @@
-# 部署文档
+# 03 怎么把网页发布出去
 
-本文记录当前线上部署的完整形态、发布流程与回滚方式。涉及密钥的位置只写「存放处」，不记录明文。
+[01 功能与操作](../README.md) → [02 数据怎么来](DATA_FLOW.md) → **部署发布**
 
-- 运行配置与本地开发见[根 README](../README.md)
-- 架构与技术决策见[技术文档](TECHNICAL.md)
-- 数据链路见[数据流转](DATA_FLOW.md)
-
----
+| 现在要做什么 | 从哪里开始 |
+| --- | --- |
+| 改持仓、看账号是否同步 | [日常检查](#日常检查)，不用发版 |
+| 已有网站，发布本次改动 | [日常发布](#日常发布) |
+| 第一次搭服务器 | [首次部署](#首次部署)，配置完成后再走日常发布 |
+| 上线后打不开或同步失败 | [排查和回滚](#排查和回滚) |
 
 ## 日常检查
 
-直接双击项目根目录的「检查线上同步.cmd」，或运行 `npm run sync:status`。只需要 Python 3，不读取 .private。脚本检查主站版本、跨域预检、公开健康信息和未登录请求的 401 响应。退出码 0 表示服务正常，1 表示有处理中的任务，2 表示未通过或未能完成检查。具体处理见[日常使用说明](日常使用说明.txt)。
+有 Python 3 的 Windows 电脑可以双击根目录的「检查线上同步.cmd」，也可在项目根目录运行 `npm run sync:status`。它检查主站版本、网页能否访问接口、后台健康状态和登录保护。无需密码，不改持仓。
 
-`npm run sync:check` 是发版前检查，需要 SSH 和 Supabase 管理权限。日常检查无需此命令。当前发布脚本会保留旧发布目录、静态资源、归档和配置备份，定期检查两台机器的剩余磁盘空间。清理前先核对 current 软链接和要保留的回滚版本。
+- **正常**　服务能响应。个人记录是否保存，看「设置 → 数据管理 → 上次同步」。
+- **观察**　还有任务在处理，等一分钟再查。连续积压时保留检查结果。
+- **检查**　确认网络，稍后重试。仍异常就把检查窗口截图交给维护人员，不附密码或配置文件。
 
-## 已有生产环境启用账号队列
+## 日常发布
 
-在已配置本机私有文件且能直连两台主机 SSH 的 Windows 终端执行 `npm run sync:deploy`。该命令会校验 SSH 主机密钥、Supabase 项目、Redis 与 API，运行测试、构建、扫描私密数据，并仅上传前端 dist 和后端产物。生产配置备份在 /etc/fund-sync-backup-<发布编号>/。脚本会重启 API 并重载 Nginx，验证队列轮询、未登录同步请求返回 401 及站点版本号。变更阶段检查失败会尝试恢复原有软链接与配置，数据库函数保留。不会调整 Redis 服务配置或防火墙。执行后核对健康状态及测试账号同步。
+### 1. 在自己电脑上检查
 
-本节仅适用于已发布的应用。不要重新执行初始化命令或用空文件替换 /etc/fund-api.env。按 SQL、API、Nginx、前端的顺序发布。
+在项目根目录运行。第一次安装或依赖变化后先执行 `npm ci`。
 
-1. 核对 Supabase 项目和已存在的 account_snapshots，执行 [user-sync-queue.sql](../server/sql/user-sync-queue.sql)。如果使用本机私有配置，可先运行 `python -B scripts/production_sync.py check`，再执行 `python -B scripts/production_sync.py sql`。检查命令会核对 SSH known_hosts、API、Redis 和项目，缺失公开密钥时会回填到本地文件。sql 仅在缺少队列函数时安装。
-2. 在 /etc/fund-api.env 保留已有密码及密钥，设置 NODE_ENV=production、DATA_MODE=supabase、SYNC_ENABLED=true、REDIS_ENABLED=true。生产 Supabase 模式下两开关省略时默认启用，明确的 false 优先。生产 Redis 必须配置密码。使用受保护的内网或加密隧道，不将账号快照直接通过明文公网传输。确认 Redis 已配置持久化及 noeviction，按实际可用内存规划容量。
-3. 按第 4.3 节发布 API。后台任务随 fund-api 启动。确认 /health 的 redis 为 ready，sync.enabled、queueEnabled、workerRunning 均为 true。pending 统计尚未完成的任务，retrying 是其中记录过重试的数量。null 表示统计不可用。workerRunning 依据最近 15 秒内的成功轮询，不代表数据库写入已验证。
-4. 在 /etc/nginx/snippets/fund-site.conf 原有 location /api/v1/ 中加入 client_max_body_size 512k，执行 `nginx -t && systemctl reload nginx`。前端自动发布时内置 VITE_SYNC_API_URL=https://fund-api.v0710.top，仍需仓库公开密钥。上线后用测试账号验证同步状态及云端版本递增。
-5. 回退前先停止新任务，确认队列清空。保留账号数据和 RPC。若仅停用 Redis，设置 REDIS_ENABLED=false 并重启 API，写入将直接调用数据库函数。
-
-### 本机私有配置
-
-项目根目录 .private/.env.local 只保留在当前设备，禁止上传或作为前端环境文件使用。Python 依赖为 paramiko、python-dotenv、requests。运行 `npm run dev:local` 启动本地页面，公开密钥不可用时使用游客模式。登录后会通过本地代理向生产同步接口写入真实账号。普通 `npm run dev` 不读取此文件。管理令牌、SSH 密码和 Redis 密码不得设置为 VITE_ 变量。
-
-## 1. 拓扑
-
-| 角色 | 地址 | 规格 | 说明 |
-| --- | --- | --- | --- |
-| 应用服务器 | `129.225.186.19` | 2 vCPU / 952 MB / Ubuntu 20.04 | 前端静态站 + 独立 API + Nginx + 证书 |
-| 缓存服务器 | `129.225.162.211` | 2 vCPU / 952 MB / Ubuntu 20.04 | Redis（`requirepass`，仅被应用服务器跨机访问） |
-| 静态备份 | GitHub Pages | — | 同一份 `dist`，域名已不指向它，仅作冗余 |
-| 数据库与认证 | Supabase `mkrwnqvpdhnlixbtbikk` | PostgreSQL 17.6 / ap-northeast-1 | 净值表、账号快照、Auth |
-
-域名与证书：
-
-| 域名 | 指向 | 用途 | 证书 |
-| --- | --- | --- | --- |
-| `fund.v0710.top` | A → `129.225.186.19` | 主站（前端 + `/api/v1`） | `/etc/letsencrypt/live/fund.v0710.top/` |
-| `fund-api.v0710.top` | A → `129.225.186.19` | 备用入口与前端 API 基地址 | `/etc/letsencrypt/live/fund-api.v0710.top/` |
-| `oci.v0710.top` | 七牛 CDN | 与本项目无关 | — |
-
-目录约定：
-
-```text
-/apps/fund-api/
-  node/                 Node 22.20.0 运行时
-  releases/<id>/        API 发布目录（dist + package.json）
-  current -> releases/<id>
-/etc/fund-api.env       后端运行参数（600，root 所有）
-/apps/fund-web/
-  releases/<id>/       前端发布目录（dist 内容）
-  current -> releases/<id>
-/etc/nginx/conf.d/fund-api.conf        双域名入口
-/etc/nginx/snippets/fund-site.conf     前端站点与 /api/v1 反代（两个域名共用）
-```
-
----
-
-## 2. 服务器初始化（一次性）
-
-按顺序执行，命令均在应用服务器上以 root 运行。
-
-### 2.1 运行时与账号
-
-```bash
-mkdir -p /apps/fund-api
-curl -fsSL -o /tmp/node.tar.xz https://nodejs.org/dist/v22.20.0/node-v22.20.0-linux-x64.tar.xz
-tar -xJf /tmp/node.tar.xz -C /apps/fund-api/node --strip-components=1
-useradd --system --home-dir /apps/fund-api --shell /usr/sbin/nologin fund-api
-```
-
-### 2.2 systemd 服务
-
-```bash
-cat > /etc/systemd/system/fund-api.service <<'EOF'
-[Unit]
-Description=Fund data API
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-User=fund-api
-Group=fund-api
-WorkingDirectory=/apps/fund-api/current
-EnvironmentFile=/etc/fund-api.env
-ExecStart=/apps/fund-api/node/bin/node --max-old-space-size=160 dist/main.js
-Restart=on-failure
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectHome=true
-ProtectSystem=strict
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload && systemctl enable --now fund-api
-```
-
-### 2.3 运行参数
-
-```bash
-install -m 600 -o root -g root /dev/null /etc/fund-api.env
-```
-
-按第 5 节填写。生产环境校验规则见 [server/src/config.ts](../server/src/config.ts)：`NODE_ENV=production` 时不允许 `mock`，Redis 必须带密码，`FRONTEND_ORIGIN` 必须是 https 且不带尾斜杠。
-
-### 2.4 Nginx 与证书
-
-```bash
-# 站点片段（两个域名共用）
-mkdir -p /etc/nginx/snippets
-# 内容见第 3.2 节
-certbot certonly --webroot -w /var/www/html -d fund-api.v0710.top \
-  --email <管理员邮箱> --agree-tos --no-eff-email -n
-# DNS 指向本机后再补主域名
-certbot certonly --webroot -w /var/www/html -d fund.v0710.top \
-  --email <管理员邮箱> --agree-tos --no-eff-email -n
-nginx -t && systemctl reload nginx
-systemctl enable --now certbot.timer
-# 续期后自动重载
-printf '#!/bin/sh\nsystemctl reload nginx\n' > /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
-chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
-```
-
-### 2.5 防火墙
-
-Oracle 镜像默认只放行 22，其余被 `REJECT`。同时需要在云控制台安全列表放行 80/443。
-
-```bash
-iptables -I INPUT 5 -p tcp --dport 80 -m state --state NEW -j ACCEPT
-iptables -I INPUT 5 -p tcp --dport 443 -m state --state NEW -j ACCEPT
-mkdir -p /etc/iptables && iptables-save > /etc/iptables/rules.v4
-# 开机恢复（oneshot，避免规则在重启后丢失）
-cat > /etc/systemd/system/fund-iptables.service <<'EOF'
-[Unit]
-Description=Restore fund-api iptables rules
-Before=network-pre.target
-Wants=network-pre.target
-DefaultDependencies=no
-
-[Service]
-Type=oneshot
-ExecStart=/sbin/iptables-restore /etc/iptables/rules.v4
-RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload && systemctl enable fund-iptables
-```
-
----
-
-## 3. Nginx 配置
-
-### 3.1 入口 `/etc/nginx/conf.d/fund-api.conf`
-
-```nginx
-server {
-    listen 80 default_server;
-    listen [::]:80 default_server;
-    server_name fund.v0710.top fund-api.v0710.top _;
-
-    location /.well-known/acme-challenge/ { root /var/www/html; }
-    location / { return 301 https://$host$request_uri; }
-}
-
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name fund.v0710.top;
-
-    ssl_certificate     /etc/letsencrypt/live/fund.v0710.top/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/fund.v0710.top/privkey.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
-
-    include /etc/nginx/snippets/fund-site.conf;
-}
-
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name fund-api.v0710.top;
-
-    ssl_certificate     /etc/letsencrypt/live/fund-api.v0710.top/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/fund-api.v0710.top/privkey.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
-
-    include /etc/nginx/snippets/fund-site.conf;
-}
-```
-
-### 3.2 站点片段 `/etc/nginx/snippets/fund-site.conf`
-
-```nginx
-root /apps/fund-web/current;
-index index.html;
-gzip on;
-gzip_min_length 1024;
-gzip_types text/plain text/css application/javascript application/json image/svg+xml;
-client_max_body_size 16k;
-
-# 入口 HTML 不缓存，保证发版即时生效
-location = /index.html {
-    add_header Cache-Control "no-cache, must-revalidate";
-    try_files $uri =404;
-}
-
-# 带哈希的静态资源长期缓存
-location /assets/ {
-    add_header Cache-Control "public, max-age=31536000, immutable";
-    try_files $uri =404;
-}
-
-location /api/v1/ {
-    client_max_body_size 512k;
-    proxy_pass http://127.0.0.1:3000;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $remote_addr;
-    proxy_set_header X-Forwarded-Proto https;
-    proxy_connect_timeout 2s;
-    proxy_read_timeout 30s;
-}
-
-location = /health {
-    proxy_pass http://127.0.0.1:3000/health;
-    proxy_set_header Host $host;
-    proxy_connect_timeout 2s;
-    proxy_read_timeout 10s;
-}
-
-location / { try_files $uri $uri/ /index.html; }
-```
-
-要点：后端只监听 `127.0.0.1:3000`，公网只经 Nginx 访问；`/api/v1` 与前端同域，浏览器不再触发跨域预检。
-
----
-
-## 4. 发布流程
-
-### 4.1 前端（自动）
-
-推送到 `master` 即触发 [deploy.yml](../.github/workflows/deploy.yml)，三个作业并行收尾：
-
-| 作业 | 动作 |
-| --- | --- |
-| `build` | `npm ci` → `npm test` → `npm run build`，并抓取线上仍被引用的旧 assets 一并打包 |
-| `deploy` | 发布到 GitHub Pages（备份站） |
-| `deploy-web` | 用 `SERVER_SSH_KEY` 登录应用服务器，上传 `dist` 压缩包并执行 [web-activate.sh](../deploy/web-activate.sh) |
-| `deploy-api` | 构建 `server/` 并执行 [activate.sh](../deploy/activate.sh) 更新后端，详见 4.3 |
-
-`web-activate.sh` 只做四件事：解包到 `releases/<run id>`、切换 `current` 软链、保留最近 5 个版本、本机健康检查。**它不修改 Nginx 配置**，避免覆盖证书与域名设置。
-
-### 4.2 前端（手工兜底）
-
-CI 不可用时在本地执行：
-
-```powershell
+```sh
+npm test
 npm run build
-tar -czf web.tgz -C dist .
-scp web.tgz root@129.225.186.19:/apps/fund-web/<id>.tgz
+npm run preview
 ```
 
-```bash
-ssh root@129.225.186.19 "bash -s -- <id>" < deploy/web-activate.sh
-```
+打开终端给出的地址，播放宣传片，进入看板，试一次搜索和返回。按 Ctrl+C 结束预览。改过服务端还要运行 `npm --prefix server ci` 和 `npm --prefix server test`。测试失败先修复。**看到 built in 只说明本地打包完成。**
 
-`<id>` 必须是「数字-数字」形式（如 `1234-1`），脚本会做格式校验；不符合时请改用手工切换：
+### 2. 检查发布目标，再推送
 
-```bash
-ssh root@129.225.186.19
-mkdir -p /apps/fund-web/releases/manual-$(date +%s)
-tar -xzf /apps/fund-web/manual.tgz -C /apps/fund-web/releases/manual-$(date +%s)
-ln -sfn /apps/fund-web/releases/manual-<上一步时间戳> /apps/fund-web/current
-```
+先记录主站 [version.json](https://fund.v0710.top/version.json) 和服务器两个 `current` 指向的目录，留作回滚依据。涉及数据库变更时先备份，并在测试环境验证兼容性。工作流不会帮你执行 SQL。
 
-### 4.3 后端 API（自动）
+由维护者把确认过的改动合入 `master` 并推送。在 GitHub 的 Actions 打开 [Deploy to GitHub Pages](../.github/workflows/deploy.yml)，检查对应提交下的任务。
 
-`deploy-api` 作业在 [deploy.yml](../.github/workflows/deploy.yml) 内，条件为 `master` + 变量 `API_DEPLOY_ENABLED=true`：
-
-1. 在 `server/` 执行 `npm ci`、`npm test`、`bash -n ../deploy/activate.sh`
-2. 打包 `dist`、`package.json`、`package-lock.json` 为 `fund-api.tgz`
-3. scp 上传到 `/apps/fund-api/<run id>.tgz`
-4. ssh 执行 [activate.sh](../deploy/activate.sh)：解包、`npm ci --omit=dev`、切换 `current`、重启服务，15 次探活失败则切回上一版本；成功后按时间只保留最近 5 个发布目录（`current` 指向的目录永不删除）
-
-[deploy-server.yml](../.github/workflows/deploy-server.yml) 已改为只做检查（安装、测试、打包脚本语法），不再部署，避免与 `deploy-api` 重复执行。
-
-手工兜底：
-
-```powershell
-npm --prefix server ci
-npm --prefix server test
-npm --prefix server run build
-tar -czf server/fund-api.tgz -C server dist package.json package-lock.json
-scp server/fund-api.tgz root@129.225.186.19:/apps/fund-api/<id>.tgz
-```
-
-```bash
-ssh root@129.225.186.19 "bash -s -- <id>" < deploy/activate.sh
-```
-
-`activate.sh` 会在 `releases/<id>` 内执行 `npm ci --omit=dev`，切换 `current` 后重启服务，15 次本机探活失败则自动切回上一版本。
-
-### 4.4 回滚
-
-```bash
-# 前端：切回上一个目录（不重启 Nginx，软链切换即时生效）
-ls -1dt /apps/fund-web/releases/* | head -3
-ln -sfn /apps/fund-web/releases/<上一个> /apps/fund-web/current
-
-# 后端：切回后重启
-ln -sfn /apps/fund-api/releases/<上一个> /apps/fund-api/current
-systemctl restart fund-api
-curl -s http://127.0.0.1:3000/health
-```
-
----
-
-## 5. 环境变量
-
-`/etc/fund-api.env`（600，root 所有，服务进程只读）：
-
-| 键 | 当前值或说明 |
+| 任务 | 成功后代表什么 |
 | --- | --- |
-| `NODE_ENV` | `production` |
-| `API_PORT` | `3000`，仅本机监听 |
-| `FRONTEND_ORIGIN` | `https://fund.v0710.top`，不符合则跨域被拒 |
-| `DATA_MODE` | `supabase`；不可用时可改 `disabled` 让接口返回 503 `DATA_DISABLED` |
-| `SYNC_ENABLED` | `true`，开启账户异步提交 |
-| `REDIS_ENABLED` / `REDIS_HOST` / `REDIS_PORT` | `true` / `129.225.162.211` / `6379` |
-| `REDIS_PASSWORD` | 存放于该文件，不入库、不入文档 |
-| `SUPABASE_URL` | `https://mkrwnqvpdhnlixbtbikk.supabase.co` |
-| `SUPABASE_KEY` | `sb_secret_` 开头，仅服务端使用 |
-| `HOT_FUNDS` / `REFRESH_SECONDS` | 默认空 / `120` |
-| `COLLECT_ENABLED` / `COLLECT_URL` / `COLLECT_TOKEN` | 默认关闭，缺授权接口时不启用 |
+| `build` | 前端测试和打包完成 |
+| `deploy` | 已上传 GitHub Pages，仍要看主站任务 |
+| `deploy-web` | `WEB_DEPLOY_ENABLED=true` 时更新主站，切换 `/apps/fund-web/current` |
+| `deploy-api` | `API_DEPLOY_ENABLED=true` 时单独测试、打包和重启后台，切换 `/apps/fund-api/current` |
 
-前端构建变量由工作流注入，不落盘到服务器：
+**容易看错的地方**　仅修改 `docs/` 会跳过这个工作流。根目录 README、server/README 和 src/ 下的文档也有变动时，推送到 master 仍可能发布前后端。拉取请求只做检查。两个服务器任务由各自开关控制，后台可先于前端完成。看到 Skipped 就检查分支和开关。[独立服务端工作流](../.github/workflows/deploy-server.yml)只做检查。
 
-| 变量 | 值 |
+### 3. 验证上线结果
+
+单只 ETF 的后台备用接口随 API 发布。先更新后台，再确认前端构建的 VITE_NAV_API_URL 指向该服务。这个入口与净值比对开关分开。请求 GET /api/v1/etf-flow/510300，核对代码、市场、交易日和净额。503 时检查 DATA_MODE 以及服务器能否访问东方财富日线，不能只看 /health。
+
+- [ ] [线上版本](https://fund.v0710.top/version.json) 与刚发布的前端构建一致。GitHub 最新提交弹窗不能证明已上线。
+- [ ] [官网](https://fund.v0710.top/) 能播放视频。手机和电脑都能进[看板](https://fund.v0710.top/#/)，搜索、刷新、前进和后退正常。
+- [ ] 运行日常检查。开启队列时检查 [后台状态](https://fund-api.v0710.top/health) 中 redis 为 ready，sync 下 enabled、queueEnabled、workerRunning 均为 true。
+- [ ] 用测试账号修改一条自选，等「已同步」后到另一台设备加载并核对。别拿正式持仓做实验。
+
+<details>
+<summary>已有专用生产配置的维护者才用的手动发布</summary>
+
+`npm run sync:check` 需要本机私有配置、SSH 和 Supabase 管理权限，可能补写本地公开密钥。`npm run sync:deploy` 会更新真实环境、重启后台并重载 Nginx。不要与 Actions 同时发布。见[生产脚本](../scripts/production_sync.py)。看到 `Production sync active` 和编号后仍要完成第 3 步。
+
+`npm run dev:local` 可连接真实账号。`npm run deploy` 仅走 gh-pages 命令，不执行上述主站和后台发布流程。
+
+</details>
+
+## 首次部署
+
+仅搭新环境时使用。**已有服务器不要重新初始化或覆盖环境文件。** 以下按仓库里现有域名和目录编写。换域名还要同步修改工作流、前端构建地址、探活脚本和检查工具。
+
+浏览器 → 主站 `fund.v0710.top` 提供网页 → 浏览器向 `fund-api.v0710.top` 发请求 → Nginx 转给本机 `127.0.0.1:3000` → 后台读取 Supabase，按配置使用 Redis。
+
+### 1. 准备数据库与服务端
+
+1. 先在隔离项目按[服务端说明](../server/README.md)配置账号和净值表。生产启用同步前验证账号隔离、重复提交和冲突。核对 Supabase 邮件发件人、重置密码流程及公开密钥。
+2. 在 Linux 应用服务器准备 Node.js 22、npm、Nginx、curl、tar、systemd 和部署账号。创建 `/apps/fund-web`、`/apps/fund-api`，让部署账号能写入。把 Node 运行时放在 `/apps/fund-api/node/bin` 或确保发布环境能找到匹配版本。
+3. 创建专用运行用户及组 `fund-api`，参照[服务模板](../deploy/fund-api.service)安装服务。**模板写的是 /srv，发布脚本用 /apps。** 将 WorkingDirectory 设为 `/apps/fund-api/current`，ExecStart 使用实际 Node 路径和 `dist/main.js`。若启用采集服务，同样核对其路径。
+4. 在 `/etc/fund-api.env` 填写下表，文件归 root、权限 600。执行 `systemctl daemon-reload`，启用服务。首次上传前还没有 current，等发布脚本切换目录后再启动。部署账号需能按脚本要求无交互重启对应服务。
+
+| 后台配置 | 用途 |
 | --- | --- |
-| `VITE_SUPABASE_URL` | 项目 HTTPS 源地址 |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | 仓库变量，`sb_publishable_` 开头 |
-| `VITE_SYNC_API_URL` | `https://fund-api.v0710.top` |
-| `VITE_NAV_API_URL` | `https://fund-api.v0710.top` |
-| `VITE_NAV_MODE` / `VITE_NAV_CODES` | `prefer` / `*` |
+| `NODE_ENV=production`、`API_PORT=3000` | 生产禁用 mock。`FRONTEND_ORIGIN=https://fund.v0710.top`，不带末尾斜杠 |
+| `DATA_MODE=supabase` | 填 `SUPABASE_URL` 和服务端 `SUPABASE_KEY`。不提供净值时可用 disabled 并关闭同步 |
+| `SYNC_ENABLED`、`REDIS_ENABLED` | 明确填 true 或 false。生产 Supabase 模式省略时默认开启同步，Redis 默认随同步开启 |
+| `REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` | 使用 Redis 时填。生产要求密码，使用受保护网络、持久化和 noeviction，监控剩余内存 |
+| `COLLECT_ENABLED=false` | 默认不采集。授权数据源接入见[采集和回填](../server/README.md#采集和回填) |
 
----
+### 2. 让两个域名能访问服务
 
-## 6. Supabase
+把域名解析到应用服务器，开放 HTTP/HTTPS，配置证书及续期。先核对[代理模板](../deploy/nginx.conf)，它只覆盖 API 域名的部分路径。根据用途补齐下表。
 
-### 6.1 建表
-
-在 SQL Editor 依次执行（也可用管理 API 或 psql 连接执行）：
-
-| 顺序 | 文件 | 作用 |
-| --- | --- | --- |
-| 1 | [fund-nav.sql](../server/sql/fund-nav.sql) | `fund_nav_public` 与 `fund_nav_latest` 视图 |
-| 2 | [nav-ingestion.sql](../server/sql/nav-ingestion.sql) | `nav_revisions` 与 `import_nav` 函数 |
-| 3 | [user-sync.sql](../server/sql/user-sync.sql) | `account_snapshots` 与 `save_snapshot` 函数，并撤销旧 `user_configs` 客户端权限 |
-| 4 | [user-sync-queue.sql](../server/sql/user-sync-queue.sql) | `apply_queued_snapshot` 函数，供服务端同步队列写入 |
-| 4 | [user-sync-queue.sql](../server/sql/user-sync-queue.sql) | 账号快照队列写入 |
-
-数据库连接（直连被墙时用连接池）：
-
-```text
-host: aws-1-ap-northeast-1.pooler.supabase.com
-port: 6543
-user: postgres.mkrwnqvpdhnlixbtbikk
-db:   postgres
-```
-
-### 6.2 认证与发信
-
-| 项 | 值 |
+| 域名与路径 | 应该返回什么 |
 | --- | --- |
-| 注册确认 | `mailer_autoconfirm=true`，注册即可登录 |
-| 自定义 SMTP | `smtp.qq.com:465`，发件人名称「基攻宝」，账号与授权码在 Supabase 控制台 |
-| 找回密码 | 登录页「忘记密码？」调用 `/auth/v1/recover`，经上述 SMTP 发信 |
+| 主站 `/` | 根目录 `/apps/fund-web/current`，首页 index.html。入口和 version.json 及时更新，仅带哈希的 assets 长缓存 |
+| 主站 `/landing/` | JPG、MP4 文件，视频支持分段读取 |
+| API 域名 `/api/v1/` | 转发到 `http://127.0.0.1:3000`，保留请求路径，允许 512k 请求体 |
+| API 域名 `/health` | 转发到 `http://127.0.0.1:3000/health`。模板默认会返回 404，日常检查依赖此路径 |
 
-### 6.3 密钥
+运行 `nginx -t`，通过后再 `systemctl reload nginx`。后台只监听本机。核对证书续期和主站访问 API 时的跨域响应。
 
-| 密钥 | 存放 | 用途 |
-| --- | --- | --- |
-| `sb_publishable_...` | GitHub 仓库变量 | 浏览器端云同步 |
-| `sb_secret_...` | `/etc/fund-api.env` | 服务端读净值表 |
-| 数据库密码 | 密码管理器 | 建表与排查，不写入仓库 |
-| Management Token（`sbp_`） | 仅个人使用，用完即弃 | 批量改 Auth 配置与执行 SQL |
+### 3. 配置 GitHub Actions
 
----
+在仓库 Settings → Secrets and variables → Actions 配置。启用 Pages 时将发布来源设为 GitHub Actions。
 
-## 7. GitHub 配置
+- **Variables**　`SERVER_HOST`、`SERVER_PORT`（默认 22）、`SERVER_USER`、`WEB_DEPLOY_ENABLED`、`API_DEPLOY_ENABLED`、`VITE_SUPABASE_PUBLISHABLE_KEY`。确认目标后才把对应发布开关设为 true。
+- **Secrets**　`SERVER_SSH_KEY` 和已核实的 `SERVER_KNOWN_HOSTS`。不要上传 `.private` 或把服务器密码写进 `VITE_` 变量。
+- **前端构建**　工作流指定 `VITE_SUPABASE_URL`、`VITE_SYNC_API_URL` 和 `VITE_NAV_API_URL`。`VITE_NAV_MODE` 在工作流中默认 off，`VITE_NAV_CODES` 默认 *。根目录示例文件使用 compare。先核对库内数据，再按白名单启用 prefer。更改后重新构建前端。
 
-仓库 `meliauk/real-time-valuation`，分支 `master`。
+按[日常发布](#日常发布)执行。首次上线没有旧版本可切回，应提前准备维护页面和数据库备份。
 
-| 类型 | 名称 | 用途 |
-| --- | --- | --- |
-| 变量 | `VITE_SUPABASE_PUBLISHABLE_KEY` | 前端云同步 |
-| 变量 | `VITE_NAV_MODE`、`VITE_NAV_CODES` | 净值比对开关与代码白名单 |
-| 变量 | `SERVER_HOST`、`SERVER_PORT`、`SERVER_USER` | 前端发布目标 |
-| 变量 | `WEB_DEPLOY_ENABLED`、`API_DEPLOY_ENABLED` | 分别控制前端与后端发布 |
-| Secret | `SERVER_SSH_KEY` | 部署用 ed25519 私钥 |
-| Secret | `SERVER_KNOWN_HOSTS` | 主机公钥，防中间人 |
+## 排查和回滚
 
-更换部署密钥：本地 `ssh-keygen -t ed25519`，公钥追加到服务器 `~/.ssh/authorized_keys`，私钥写入 Secret `SERVER_SSH_KEY`，同时更新 `SERVER_KNOWN_HOSTS`。
+| 现象 | 第一步 |
+| --- | --- |
+| 页面仍旧或一直加载 | 看 version.json 和 deploy-web 的结果，再强制刷新。不要清除持仓数据 |
+| 后台 502 | 登录应用服务器，用 `systemctl status fund-api` 和 `journalctl -u fund-api -n 50 --no-pager` 检查 |
+| 本机健康检查正常，外网 404 | 核对 API 域名的 Nginx 路径，尤其是 /health |
+| 浏览器报跨域 | 检查 FRONTEND_ORIGIN 和实际访问主站是否一致 |
+| 净值 404 missing 或 503 DATA_DISABLED | 前者查该代码是否已入库，后者查 DATA_MODE。都不能作为零收益处理 |
+| 同步一直排队 | 查 Redis 连接、密码、积压和后台日志。停用队列前先暂停新写入并核对未完成任务 |
 
----
+[前端脚本](../deploy/web-activate.sh)切换后探活失败会报错，**需要手动切回**。[后端脚本](../deploy/activate.sh)激活或探活失败且存在旧目录时尝试自动切回。先检查实际指向。两套脚本通常只保留最近 5 版。
 
-## 8. 验证清单
+在服务器先运行 `readlink -f /apps/fund-web/current` 和 `readlink -f /apps/fund-api/current`。核对发布前记录及旧目录仍存在。只恢复出问题的那一端，替换下面的示例编号后再执行。
 
 ```bash
-# 后端进程与日志
-systemctl is-active fund-api
-journalctl -u fund-api -n 50 --no-pager
-
-# 本机接口
-curl -s http://127.0.0.1:3000/health
-# 期望含 "sync":{"enabled":true,"queueEnabled":true,"workerRunning":true}
-
-# 同步接口未带鉴权应返回 401（说明接口在线且鉴权生效）
-curl -s -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' \
-  -d '{"expected":0,"payload":{"probe":true}}' \
-  --resolve fund-api.v0710.top:443:127.0.0.1 https://fund-api.v0710.top/api/v1/sync
-
-# 经 Nginx（绕开 DNS）
-curl -s --resolve fund.v0710.top:443:127.0.0.1 https://fund.v0710.top/health
-curl -sI --resolve fund.v0710.top:443:127.0.0.1 https://fund.v0710.top/ | head -3
-
-# 线上版本号应与最新提交短哈希一致
-curl -s https://fund.v0710.top/version.json
-
-# 证书与续期
-openssl x509 -in /etc/letsencrypt/live/fund.v0710.top/fullchain.pem -noout -enddate
-certbot renew --dry-run
+# 仅恢复网页，先确认旧目录内有首页
+old=/apps/fund-web/releases/1234-1
+test -f "$old/index.html" && ln -sfnT "$old" /apps/fund-web/current
 ```
 
----
+```bash
+# 仅恢复后台，先确认旧目录内有入口文件
+old=/apps/fund-api/releases/1234-1
+test -f "$old/dist/main.js" && ln -sfnT "$old" /apps/fund-api/current && systemctl restart fund-api
+curl -fsS http://127.0.0.1:3000/health
+```
 
-## 9. 故障排查
-
-| 症状 | 常见原因 | 处理 |
-| --- | --- | --- |
-| 页面停在「正在加载…」 | 旧 HTML 引用了已删除的哈希资源 | 已内置自愈：资源 404 会带 `?v=` 重载一次；仍失败按 `Ctrl+F5` |
-| `/health` 返回 502 | API 未启动或崩溃 | `systemctl status fund-api`，看 `journalctl` 报错行 |
-| `/api/v1/funds/<code>` 返回 404 `missing` | 净值表无该基金记录（采集未启用） | 属预期；`SELECT count(*) FROM fund_nav_public` 确认为 0 |
-| 接口 503 `DATA_DISABLED` | `DATA_MODE=disabled` | 改回 `supabase` 并重启 |
-| `/health` 里 `redis` 不是 `ready` | 跨机 6379 不通或密码错 | 在应用服务器 `nc -vz 129.225.162.211 6379`，核对 `REDIS_PASSWORD` |
-| 浏览器报跨域 | `FRONTEND_ORIGIN` 与实际访问域名不一致 | 修改后重启服务 |
-| 证书告警 | 证书过期或域名解析未指向本机 | `certbot renew`；确认 A 记录 |
-| 发布后配置丢失 | 曾有脚本重写 Nginx 配置 | 只允许用 `web-activate.sh` 发布，禁止在发布脚本里写 Nginx |
-
----
-
-## 10. 运维要点
-
-- **续期**：`certbot.timer` 已启用，续期后用 `renewal-hooks/deploy/reload-nginx.sh` 自动重载；每季度跑一次 `certbot renew --dry-run` 复核。
-- **磁盘**：不同发布方式保留策略不同，一键发布不自动清理旧版本。`du -sh /apps/*` 定期检查。
-- **内存**：API 进程上限 160 MB（`--max-old-space-size`），整机 952 MB，实测常驻约 24 MB。
-- **密钥轮换**：轮换 Redis 密码需同时改服务器 `redis.conf` 与 `/etc/fund-api.env`；轮换 Supabase 密钥只改 `/etc/fund-api.env` 并重启。
-- **不要**把任何 `sb_secret_`、数据库密码、SSH 私钥写进仓库、文档或构建日志；前端只允许 `sb_publishable_`。
-
----
-
-## 11. 已知限制
-
-1. 净值采集未启用：缺授权接口地址与令牌，`fund_nav_public` 为空，`/api/v1/funds/<code>` 会持续返回 404 `missing`，前端自动回落到原行情来源。
-3. 前端与接口分属两个域名（`fund` 与 `fund-api`），若要彻底同源，可把 `VITE_NAV_API_URL` 改为相对路径并在两个站点都代理 `/api/v1`。
-4. GitHub Pages 自定义域已失效，仅保留 `meliauk.github.io` 作为静态备份。
+已启用采集时同步检查并重启 fund-collector。切回目录不会撤销数据库、环境变量或 Nginx 变更。重新执行上线验证，核对账号记录后再恢复写入。

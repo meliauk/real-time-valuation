@@ -553,15 +553,17 @@ export const useFundStore = defineStore('fund', () => {
       }
       const rtLabel = '实时'
       const realtimeMapForFund = new Map<string, StockQuoteInfo>()
-      let allHoldingsCached = true  // 是否每只持仓都有缓存条目（用于判全休市）
+      let allClosed = holdings.length > 0
       for (const h of holdings) {
         const nc = normalizeStockCodeTencent(h.stockCode).code
         const info = stockRealtimeCache.value.get(nc) ?? stockRealtimeCache.value.get(h.stockCode)
-        if (!info) { allHoldingsCached = false; continue }
+        if (info?.closed) continue
+        allClosed = false
+        if (!info) continue
         // 加权前按其所属市场当前交易日校验 date：丢弃旧交易日数据（防跨日过期清理漏网时旧涨跌被加权显示）。
         // 各市场独立判定（美股周五实时在周六仍有效）。closed 占位（休盘 changeRate=null）本就不进加权。
         if (info.changeRate == null) continue
-        if (!realtimeEntryStillValid(info, days)) { allHoldingsCached = false; continue }
+        if (!realtimeEntryStillValid(info, days)) continue
         realtimeMapForFund.set(h.stockCode, info)
       }
       const rtGszzl = computeEstimatedGszzlFromPrevDay(holdings, realtimeMapForFund)
@@ -569,11 +571,15 @@ export const useFundStore = defineStore('fund', () => {
         v.realtimeGszzl = rtGszzl
         v.realtimeSource = rtLabel
         v.realtimeUpdatedAt = beijingNow().format('HH:mm')
-      } else if (allHoldingsCached && realtimeMapForFund.size === 0) {
-        // 所有持仓股都有缓存但全休市（changeRate=null）→ realtimeGszzl=0 显示"休盘"
+      } else if (allClosed) {
+        // 仅在每只持仓都明确休市时显示休盘。
         v.realtimeGszzl = 0
         v.realtimeSource = '休盘'
         v.realtimeUpdatedAt = beijingNow().format('HH:mm')
+      } else {
+        delete v.realtimeGszzl
+        delete v.realtimeSource
+        delete v.realtimeUpdatedAt
       }
       valuationMap.value.set(fundCode, v) // 触发响应式
       // 同步落盘本基金最新估值（含 recompute 写入的 realtimeGszzl/推算 gszzl）到 FUND_CACHE，

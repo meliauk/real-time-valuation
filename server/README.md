@@ -1,13 +1,40 @@
 # fund-api · 3.0.0-alpha.1
 
-Fastify 提供净值单查、批量、健康检查、进程缓存和可选 Redis。开发默认 mock，生产默认 disabled。查询服务与采集进程各自启动。[安装、测试和打包](../README.md#独立-api-启动与打包可选) · [接口](../docs/DATA_FLOW.md#接口约定) · [环境模板](.env.example)
+[回到功能说明](../README.md) · [数据怎么来](../docs/DATA_FLOW.md) · [部署发布](../docs/DEPLOY.md)
+
+后台负责读取已入库的净值和接收账号同步请求。只想打开官网、试试游客看板，可以不启动它。
+
+## 本机试跑
+
+准备 Node.js 22。在仓库根目录打开另一个终端，使用默认开发配置。先检查 `server/.env` 和系统环境，避免误连生产项目。
+
+```sh
+npm --prefix server ci
+npm --prefix server test
+npm --prefix server run build
+npm --prefix server start
+```
+
+打开 [本机健康检查](http://127.0.0.1:3000/health)。默认应看到 `status` 为 alive、`mode` 为 mock。mock 模式下基金净值使用模拟数据，单只 ETF 资金流仍会请求东方财富。服务只监听本机。Ctrl+C 停止。配置项见[模板](.env.example)和[校验规则](src/config.ts)。
+
+## 接口约定
+
+| 请求 | 怎么判断结果 |
+| --- | --- |
+| GET `/health` | alive 表示进程存活。还需单独核对净值数据和同步结果 |
+| GET `/api/v1/etf-flow/510300` | 单只 ETF 备用日线，校验沪深代码、日期和金额分项。仅允许固定东方财富来源，503 表示不可用或已禁用 |
+| GET `/api/v1/funds/000001` | 六位代码保留前导零。看 status 和净值所属日 navDate |
+| POST `/api/v1/funds/batch` | 发送 `{"codes":["000001","000002"]}`，每批 1 到 100 个代码，逐项查看 items |
+| POST `/api/v1/sync` | 启用同步后可用。带用户令牌、预期版本 expected 和快照 payload，最大 512 KiB |
+
+单查 ok 表示读到有效结果，stale 表示只可参考的旧记录，404 missing 表示查不到，503 表示不可用或数据模式关闭。`publishedAt` 是披露时间，`fetchedAt` 是读取时间。`dailyReturn` 为百分数，null 不能填成零。
 
 ## 账号异步同步
 
-1. 在同一个 Supabase 测试项目先核对 [账号表](sql/user-sync.sql)，再应用 [队列写入函数](sql/user-sync-queue.sql)。仅 service_role 可指定账号写入。可用 [同步测试](tests/sync.sql) 和 [队列测试](tests/sync-queue.sql) 在隔离库验证权限、幂等和冲突。
-2. 服务端设置 DATA_MODE=supabase、SUPABASE_URL、SUPABASE_KEY、SYNC_ENABLED=true 和正确的 FRONTEND_ORIGIN。使用 Redis 时启用 REDIS_ENABLED=true，配置 REDIS_HOST、REDIS_PORT、REDIS_PASSWORD。生产部署使用受限内网或本机 Redis，启用持久化及 noeviction，监控内存、积压和失败重试。队列含账户数据，不能公开访问。
-3. 重新构建并启动 API。消费任务随 API 进程启停。浏览器构建时把 VITE_SYNC_API_URL 设为可信 HTTPS API 源地址，不带路径。前端只使用公开密钥。未配置该地址时直接调用原账号 RPC。
-4. POST /api/v1/sync 接收 Bearer 用户令牌及 expected、payload，最大 512 KiB。API 向 Auth 验证令牌后从返回值取账号。Redis 中不保存令牌。未启用或不可用时直接执行受版本约束的 RPC。返回 202 表示等待确认，客户端用相同快照重试。版本 0 表示冲突。若要停用队列，先停止新增任务并确认旧任务已处理。
+1. 在独立 Supabase 项目先审核[账号表](sql/user-sync.sql)，再安装[队列写入函数](sql/user-sync-queue.sql)。已有库先备份，确认旧账号归属和权限变更，禁止凭同名直接绑定。用[账号测试](tests/sync.sql)和[队列测试](tests/sync-queue.sql)核对隔离和冲突。
+2. 配置 DATA_MODE=supabase、SUPABASE_URL、SUPABASE_KEY、SYNC_ENABLED=true 和 FRONTEND_ORIGIN。需要排队时启用 REDIS_ENABLED，按[首次部署](../docs/DEPLOY.md#首次部署)配置连接。
+3. 重启后台。启用队列时消费任务随服务启动。前端构建的 VITE_SYNC_API_URL 指向可信接口源地址，不带路径。生产构建省略该变量会使用项目默认 API，显式设为空字符串才走直连 save_snapshot。
+4. API 校验用户身份后才接收快照。202 表示还在等待，返回正版本号才算成功。版本冲突需在客户端核对。关闭队列前先暂停新增写入，核对积压。
 
 ## 采集和回填
 

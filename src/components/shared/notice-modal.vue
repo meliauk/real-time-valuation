@@ -1,5 +1,5 @@
 <template>
-  <!-- 启动公告弹窗 - 每次启动弹出一次，告知东财数据限制等运营信息 -->
+  <!-- 基金看板公告弹窗 -->
   <Teleport to="body">
     <div v-if="visible" class="notice-overlay" @click.self="handleClose">
       <div class="notice-card glass-card">
@@ -12,7 +12,10 @@
 
         <div class="notice-header">
           <div class="notice-icon" :class="`notice-icon-${tone}`">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg v-if="tone === 'info'" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 18L10 11L14 15L21 6M13 6H21V14"/>
+            </svg>
+            <svg v-else width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
               <line x1="12" y1="9" x2="12" y2="13" />
               <line x1="12" y1="17" x2="12.01" y2="17" />
@@ -141,7 +144,13 @@ function handleClose(): void {
   color: var(--text-primary);
 }
 
+.notice-body :deep(ul) { list-style: disc; padding-left: 20px; line-height: 1.8; }
+.notice-body :deep(a) { color: var(--color-primary-light); }
 .notice-body {
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  max-height: 50dvh;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-sm);

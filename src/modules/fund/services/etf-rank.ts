@@ -1,3 +1,4 @@
+import { etfMarket } from './etf-flow'
 import { API_URLS } from '@/config/constants'
 import { genCallbackName, jsonpRequest } from '@/shared/net/jsonp-main'
 import { beijingNow } from '@/shared/utils/date-format'
@@ -38,7 +39,8 @@ export function parseRank(raw: unknown, source: RankSource, metric: MetricKey, p
     const code = sina ? d?.code : d?.f12
     const name = sina ? d?.name : d?.f14
     if (typeof code !== 'string' || !/^\d{6}$/.test(code) || typeof name !== 'string' || !name.trim()
-        || seen.has(code) || (sina && !['sh' + code, 'sz' + code].includes(d.symbol))) throw Error('代码或名称异常')
+        || seen.has(code) || (sina && d.symbol !== (etfMarket(code) ? 'sh' : 'sz') + code)
+        || (!sina && d.f13 != null && d.f13 !== etfMarket(code))) throw Error('代码或名称异常')
     seen.add(code)
     const rate = number(sina ? d.changepercent : d.f3)
     const inflow = sina ? null : number(d.f62)
@@ -53,6 +55,12 @@ export function parseRank(raw: unknown, source: RankSource, metric: MetricKey, p
       if (!price || price < 0 || !close || close < 0 || rate == null
         || Math.abs((price / close - 1) * 100 - rate) > 0.01) throw Error('价格与涨跌不符')
       if (/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(d.ticktime)) quoteTime = d.ticktime
+    }
+    if (!sina && d.f13 === etfMarket(code)) {
+      const seconds = number(d.f124)
+      if (seconds && Number.isSafeInteger(seconds) && seconds >= 946684800 && seconds * 1000 <= Date.now() + 60000) {
+        quoteTime = new Date(seconds * 1000 + 28800000).toISOString().slice(0, 19).replace('T', ' ')
+      }
     }
     rows.push({ code, name: name.trim(), rate, inflow, quoteTime })
   }
@@ -73,7 +81,7 @@ async function fetchPage(source: RankSource, metric: MetricKey, page: number) {
   const cb = genCallbackName('sector')
   const params = new URLSearchParams({
     pn: String(page), pz: String(PAGE_SIZE), po: asc ? '0' : '1', np: '1', fltt: '2', invt: '2',
-    fs: 'b:MK0021,b:MK0022,b:MK0023,b:MK0024,b:MK0827', fields: 'f3,f12,f14,f62',
+    fs: 'b:MK0021,b:MK0022,b:MK0023,b:MK0024,b:MK0827', fields: 'f3,f12,f13,f14,f62,f124',
     fid: cash(metric) ? 'f62' : 'f3', cb, ut: 'bd1d9ddb04089700cf9c27f6f7426281',
   })
   const result = await jsonpRequest<{ data?: { diff?: unknown } }>(API_URLS.SECTOR_RANK + '?' + params, cb, 3500)

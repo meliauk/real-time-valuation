@@ -79,7 +79,7 @@ def check(name):
 
 
 def main():
-    print('基攻宝 | 线上同步检查    ' + datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    print('涨停了 | 线上同步检查    ' + datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
     print('无需账号密码，不改持仓，不发布。正在检查，请稍候……', flush=True)
     names = ('网页版本', '网页连接', '同步服务', '登录保护')
     worst = 0

@@ -7,7 +7,7 @@
  */
 
 import type { NewsItemWithTime } from '../news-types'
-import { formatTimestamp, formatTime } from '../format/news-time'
+import { formatTimestamp, formatTime, parseNewsTime } from '../format/news-time'
 import { getTodayStr } from '@/shared/utils/date-format'
 
 interface Rss2JsonItem {
@@ -43,10 +43,8 @@ async function fetchOneRssFeed(feedUrl: string, sourceName: string): Promise<New
     const items: NewsItemWithTime[] = []
     for (const item of data.items) {
       if (!item.title || !item.link) continue
-      const d = new Date(item.pubDate)
-      if (isNaN(d.getTime())) continue
-      const ctime = Math.floor(d.getTime() / 1000)
-      if (formatTimestamp(ctime) !== today) continue
+      const ctime = parseNewsTime(String(item.pubDate), 'Z')
+      if (ctime == null || formatTimestamp(ctime) !== today) continue
       items.push({
         title: item.title.trim(), url: item.link.trim(),
         time: formatTime(ctime), source: sourceName, ctime,

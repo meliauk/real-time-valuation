@@ -7,7 +7,7 @@
 
 import type { NewsItemWithTime } from '../news-types'
 import { jsonpRequest, genCallbackName } from '@/shared/net/jsonp-main'
-import { formatTimestamp, formatTime } from '../format/news-time'
+import { formatTimestamp, formatTime, parseEastmoneyTime } from '../format/news-time'
 import { getTodayStr } from '@/shared/utils/date-format'
 
 interface SinaNewsRaw {
@@ -31,12 +31,13 @@ export async function fetchSinaNews(): Promise<NewsItemWithTime[]> {
       const resp = await jsonpRequest<{ result?: { data?: SinaNewsRaw[] } }>(url, cb, 6000)
       if (!resp?.result?.data) continue
       for (const item of resp.result.data) {
-        if (formatTimestamp(item.ctime) !== today) continue
+        const ctime = parseEastmoneyTime(String(item.ctime))
+        if (ctime == null || formatTimestamp(ctime) !== today || !item.title?.trim() || !item.url?.trim()) continue
         allNews.push({
           title: item.title, url: item.url,
-          time: formatTime(item.ctime),
+          time: formatTime(ctime),
           source: item.media_name || '新浪财经',
-          ctime: item.ctime,
+          ctime,
         })
       }
     } catch { /* 静默 */ }
@@ -57,14 +58,15 @@ export async function fetchSinaNewsDeep(beforeCtime: number): Promise<NewsItemWi
         if (!resp?.result?.data) break
         let hasRelevant = false
         for (const item of resp.result.data) {
-          if (formatTimestamp(item.ctime) !== today) continue
-          if (item.ctime < beforeCtime) {
+          const ctime = parseEastmoneyTime(String(item.ctime))
+          if (ctime == null || formatTimestamp(ctime) !== today || !item.title?.trim() || !item.url?.trim()) continue
+          if (ctime < beforeCtime) {
             hasRelevant = true
             allNews.push({
               title: item.title, url: item.url,
-              time: formatTime(item.ctime),
+              time: formatTime(ctime),
               source: item.media_name || '新浪财经',
-              ctime: item.ctime,
+              ctime,
             })
           }
         }

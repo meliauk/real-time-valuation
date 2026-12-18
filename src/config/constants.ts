@@ -94,8 +94,8 @@ export const STORAGE_KEYS = {
   RANDOM_NICKNAME: 'jgb_random_nickname',
   /** 账号体系：注册用户列表 + 当前登录态（邮箱注册/登录） */
   AUTH: 'jgb_auth',
-  /** 启动公告已弹标记：存「已弹过的版本号」（__APP_VERSION__，每次构建唯一），
-   *  控制公告每个版本只弹一次；版本号缺失时退化为 sessionStorage 每会话一次 */
+  // 基金首页已读提交与短期缓存
+  LATEST_COMMIT: 'ztl_latest_commit',
   STARTUP_NOTICE_SHOWN: 'jgb_startup_notice_shown',
   /**
    * 每日自动同步标记：{ [userName]: 'YYYY-MM-DD' }，日期按 Asia/Shanghai 计算。

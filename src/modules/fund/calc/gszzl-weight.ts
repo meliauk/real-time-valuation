@@ -30,14 +30,20 @@ export function computeEstimatedGszzlFromPrevDay(
 ): number | null {
   let totalChange = 0
   let hasData = false
+  const seen = new Map<string, number>()
 
   for (const h of holdings) {
+    if (!h.stockCode || !Number.isFinite(h.ratio) || h.ratio <= 0 || h.ratio > 100) continue
+    const previous = seen.get(h.stockCode)
+    if (previous !== undefined && previous !== h.ratio) return null
+    if (previous !== undefined) continue
+    seen.set(h.stockCode, h.ratio)
     const info = quoteMap.get(h.stockCode)
-    if (info && info.changeRate != null) {
+    if (info && !info.closed && info.changeRate != null && Number.isFinite(info.changeRate) && info.changeRate >= -100) {
       totalChange += h.ratio * info.changeRate / 100
       hasData = true
     }
   }
 
-  return hasData ? totalChange : null
+  return hasData && Number.isFinite(totalChange) ? totalChange : null
 }
