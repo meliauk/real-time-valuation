@@ -4,11 +4,12 @@
       <div class="setting-item">
         <div class="setting-info">
           <span class="setting-label">主题模式</span>
-          <span class="setting-desc">暗色科技/亮色玻璃</span>
+          <span class="setting-desc">选择看板和各页面的配色</span>
         </div>
         <div class="theme-switch">
           <button
             :class="['theme-btn', { active: settingsStore.theme === 'dark' }]"
+            :aria-pressed="settingsStore.theme === 'dark'"
             @click="settingsStore.theme = 'dark'"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -18,6 +19,7 @@
           </button>
           <button
             :class="['theme-btn', { active: settingsStore.theme === 'light' }]"
+            :aria-pressed="settingsStore.theme === 'light'"
             @click="settingsStore.theme = 'light'"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -32,6 +34,17 @@
               <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
             </svg>
             亮色
+          </button>
+          <button
+            :class="['theme-btn', { active: settingsStore.theme === 'pure-white' }]"
+            :aria-pressed="settingsStore.theme === 'pure-white'"
+            @click="settingsStore.theme = 'pure-white'"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="4" />
+              <path d="M3 9h18" />
+            </svg>
+            纯白
           </button>
         </div>
       </div>

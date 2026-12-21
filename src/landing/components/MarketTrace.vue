@@ -41,13 +41,19 @@ function inspect(event: PointerEvent) {
   </figure>
 </template>
 <style scoped>
-figure{position:relative;margin:0;background:radial-gradient(ellipse at 72% 61%,#fa35152a,transparent 64%)}
+figure{position:relative;margin:0;border:1px solid #ffdfdf1c;border-radius:22px;box-shadow:inset 0 1px #ffffff08,0 20px 55px #0003;background:radial-gradient(ellipse at 72% 61%,#fa35152a,transparent 64%)}
 figcaption,output{position:absolute;left:3.5%;top:10%;pointer-events:none}
 figcaption{font-size:14px;color:#d9ced0}
 small{border:1px solid #ffffff38;padding:2px 6px;border-radius:5px;margin-left:6px}
 output{top:18%;font:bold clamp(28px,4vw,58px) Arial;color:#ff584b;letter-spacing:-.03em}
 span{font-size:14px;letter-spacing:0}
 svg{display:block;width:100%;cursor:crosshair}
+output{font-variant-numeric:tabular-nums}
+@media(max-width:520px){
+  figcaption,span{font-size:12px}
+  figcaption{top:6%}
+  output{top:17%;font-size:24px}
+}
 .curve{filter:drop-shadow(0 0 9px #ff3126);stroke-dasharray:1;animation:draw 1.4s ease-out}
 .pulse{animation:glow 1.7s infinite alternate}
 @keyframes draw{from{stroke-dashoffset:1}}

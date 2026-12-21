@@ -18,16 +18,7 @@
         <!-- 品牌区 -->
         <div class="auth-brand">
           <div class="auth-logo">
-            <svg width="40" height="40" viewBox="0 0 100 100" fill="none">
-              <ellipse cx="50" cy="60" rx="35" ry="30" fill="#ef4444" />
-              <ellipse cx="50" cy="65" rx="22" ry="20" fill="#fca5a5" />
-              <circle cx="50" cy="32" r="18" fill="#ef4444" />
-              <circle cx="44" cy="29" r="5" fill="white" />
-              <circle cx="44" cy="29" r="2.5" fill="#1e293b" />
-              <circle cx="56" cy="29" r="5" fill="white" />
-              <circle cx="56" cy="29" r="2.5" fill="#1e293b" />
-              <polygon points="50,36 46,40 54,40" fill="#f97316" />
-            </svg>
+            <img src="/favicon.svg" width="42" height="42" alt="涨停了" />
           </div>
           <h3 class="auth-title">{{ register ? '创建账号' : '欢迎回来' }}</h3>
           <p class="auth-subtitle">使用邮箱和密码同步基金数据</p>
@@ -55,7 +46,12 @@
           </div>
 
           <div class="form-field">
-            <label class="field-label" for="password">密码</label>
+            <div class="password-heading">
+              <label class="field-label" for="password">密码</label>
+              <button v-if="!register" type="button" class="auth-link auth-forgot-btn" :disabled="sending" @click="handleForgotPassword">
+                {{ sending ? '发送中…' : '忘记密码？' }}
+              </button>
+            </div>
             <input id="password" v-model="password" class="input-base" type="password"
               :autocomplete="register ? 'new-password' : 'current-password'" required placeholder="请输入密码" :disabled="loading" />
           </div>
@@ -63,13 +59,6 @@
             {{ loading ? '请稍候…' : register ? '注册' : '登录' }}
           </button>
         </form>
-
-        <!-- 忘记密码：仅登录态显示，用当前填写的邮箱发送重置邮件 -->
-        <div v-if="!register" class="auth-forgot">
-          <button type="button" class="auth-link auth-forgot-btn" :disabled="sending" @click="handleForgotPassword">
-            {{ sending ? '发送中…' : '忘记密码？' }}
-          </button>
-        </div>
 
         <!-- 去注册 -->
         <div v-if="!register" class="auth-switch">
@@ -265,10 +254,10 @@ async function handleLogin(): Promise<void> {
 .auth-link:hover { color: var(--color-primary); }
 
 /* 忘记密码入口：靠右的纯文字按钮 */
-.auth-forgot {
+.password-heading {
   display: flex;
-  justify-content: flex-end;
-  margin-top: calc(var(--spacing-xs) * -1);
+  justify-content: space-between;
+  align-items: center;
 }
 .auth-forgot-btn {
   background: none;

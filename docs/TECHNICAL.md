@@ -2,6 +2,12 @@
 
 [使用说明](../README.md) · [数据流](DATA_FLOW.md) · [部署](DEPLOY.md)
 
+## 页面布局和主题
+
+官网由 `src/landing/landing.css` 独立排版。看板先加载 `src/assets/styles/main.css` 及其导入的变量、表单、弹层与动效样式，再加载 `portfolio.css` 处理看板和行情分栏。登录与注册共用 `login.vue`。外观页沿用设置模块的 `theme` 字段和根节点类名，三个值为 `dark`、`light`、`pure-white`。
+
+行情三个栏目保持挂载。手机用 `inert` 阻止隐藏栏接收焦点，桌面同时开放三栏。仅桌面栏目有外框，移动布局在栏目内部绘制工具栏和内容卡片。断点与交互验收见[设计契约](design-contract.md)。
+
 ## 从页面定位到文件
 
 | 现象或需求 | 从这里开始 | 继续检查 |

@@ -73,8 +73,14 @@
           </div>
         </div>
       </div>
-      <div v-else-if="stockStore.watchlist.length === 0 && !showAddStock" class="empty-text">
-        点击 + 添加自选股票
+      <div v-else-if="stockStore.watchlist.length === 0" class="empty-text stock-empty">
+        <svg width="60" height="60" viewBox="0 0 60 60" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="52" height="52" rx="16" fill="currentColor" opacity=".09" />
+          <path d="M16 38l10-11 7 6 11-13m-10 0h10v10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <strong>还没有自选股票</strong>
+        <span>搜索名称或代码，关注股票行情</span>
+        <button type="button" @click="showAddStock ? stockInputRef?.focus() : toggleAddStock()">搜索股票</button>
       </div>
       <div v-else class="watchlist-grid">
         <div

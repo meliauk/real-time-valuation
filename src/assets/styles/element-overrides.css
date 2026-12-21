@@ -417,3 +417,23 @@ html.pure-white .el-message {
 html.pure-white .el-table__row:hover > td {
   background: #f3f4f6 !important;
 }
+
+/* 弹层内以标题、正文、操作分区 */
+body :is(.modal-overlay .modal-card,.notice-overlay .notice-card,.privacy-panel,.search-expanded,.search-dialog .search-container,.announcement-dialog .announcement-content) {
+  border:1px solid var(--border-default);
+  background:var(--bg-card);
+  border-radius:18px;
+  box-shadow:0 18px 60px #06132b26;
+}
+body :is(.modal-card,.notice-card,.announcement-content) :is(.notice-title,.modal-title,.announcement-title) {
+  font-weight:700;
+  line-height:1.45;
+}
+body :is(.notice-desc,.modal-desc,.announcement-sub,.feature-item,.recognized-name,.result-name) {
+  line-height:1.65;
+  overflow-wrap:anywhere;
+}
+body :is(.notice-confirm,.btn-confirm,.btn-cancel,.announcement-btn,.btn-add-batch) { border-radius:10px; min-height:44px }
+body :is(.search-container,.search-expanded) :is(.recognized-item,.result-item) { padding-block:12px; border-color:var(--border-default) }
+body :is(.privacy-panel .check-row,.sort-popper .el-dropdown-menu__item) { min-height:40px }
+body :is(.search-overlay,.notice-overlay,.modal-overlay,.privacy-panel) :focus-visible { outline:2px solid var(--color-primary); outline-offset:2px }

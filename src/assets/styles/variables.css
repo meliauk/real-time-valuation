@@ -78,6 +78,7 @@
   --font-2xl: 24px;
   --font-3xl: 30px;
   --font-4xl: 36px;
+  --font-ui: Inter, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
 
   /* ===== 阴影层级 ===== */
@@ -91,7 +92,7 @@
 
   /* ===== 过渡动画（增强弹性缓动） ===== */
   --transition-fast: 0.15s ease;
-  --transition-normal: 0.3s ease;
+  --transition-normal: 0.22s ease-out;
   --transition-slow: 0.5s ease;
   --transition-bounce: 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 

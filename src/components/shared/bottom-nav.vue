@@ -1,6 +1,6 @@
 <template>
   <!-- 底部导航栏 - 移动端风格 Tab Bar -->
-  <nav class="bottom-nav glass-card">
+  <nav class="bottom-nav glass-card" aria-label="主导航">
     <router-link to="/" class="nav-item" :class="{ active: isActive('/') }">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <rect x="3" y="3" width="7" height="7" rx="1" />
@@ -15,7 +15,7 @@
         <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
         <polyline points="17 6 23 6 23 12" />
       </svg>
-      <span>股票 x 板块 x 24h</span>
+      <span>行情</span>
     </router-link>
     <router-link to="/mine" class="nav-item" :class="{ active: isActive('/mine') }">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

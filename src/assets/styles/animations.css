@@ -207,3 +207,11 @@ html.reduce-motion .marquee-corner {
   /* 瞬时离场：不留时长，旧页立即卸载，新页淡入，无布局挤压 */
   transition: none;
 }
+
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  html:not(.reduce-motion) .app-layout :is(.entry-arrow,.ibp-empty button,.stock-empty button) {
+    transition:transform var(--transition-fast), background-color var(--transition-fast);
+  }
+  html:not(.reduce-motion) .entry-item:hover .entry-arrow { transform:translateX(3px) }
+  html:not(.reduce-motion) :is(.ibp-empty,.stock-empty) button:hover { transform:translateY(-1px) }
+}

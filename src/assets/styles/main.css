@@ -34,8 +34,42 @@ html.light,html.pure-white {
   --color-fall:#087954;
   --text-muted:#5c6d86;
 }
-html.light { --bg-base:#f5f7fa; --bg-card:#fff; --bg-surface:#f1f5fa }
-html.dark { --bg-base:#0f172a; --bg-card:#172338 }
+html.light {
+  --bg-base:#f3f6fb;
+  --bg-card:#fff;
+  --bg-surface:#f4f7fc;
+  --bg-elevated:#eaf0fb;
+  --bg-input:#f6f8fc;
+  --bg-card-hover:#f5f8ff;
+  --border-default:#dfe6f0;
+  --text-primary:#132442;
+  --text-secondary:#42546e;
+  --glass-bg:#ffffffed;
+  --glass-border:#dfe6f0;
+  --glass-shadow:0 3px 12px #12305b08;
+}
+html.pure-white {
+  --glass-bg:#fff;
+  --glass-border:#e2e6ec;
+  --glass-shadow:none;
+  --border-default:#e2e6ec;
+  --text-muted:#566477;
+}
+html.dark {
+  --bg-base:#0c1422;
+  --bg-card:#152237;
+  --bg-surface:#101c2e;
+  --bg-input:#101c2e;
+  --bg-card-hover:#1b2c46;
+  --border-default:#283a53;
+  --glass-bg:#152237f5;
+  --glass-border:#283a53;
+  --glass-shadow:0 4px 16px #0001;
+}
+html:is(.light,.dark,.pure-white) {
+  --color-primary-glow:color-mix(in srgb,var(--color-primary) 12%,transparent);
+  --accent-gradient-soft:linear-gradient(110deg,var(--color-primary-glow),transparent);
+}
 .app-layout :is(input,button,a,[tabindex]):focus-visible {
   outline:2px solid var(--color-primary);
   outline-offset:2px;
@@ -43,14 +77,14 @@ html.dark { --bg-base:#0f172a; --bg-card:#172338 }
 .app-layout :is(.font-number,.fund-table,.ibp-list,.sync-value,.metric-value,.hero-value) {
   font-variant-numeric:tabular-nums lining-nums;
 }
-.app-layout :is(.auth-card,.entry-item,.user-card,.settings-section,.fund-op-card,.modal-content,.column,.fund-card) {
+.app-layout :is(.auth-card,.entry-item,.user-card,.settings-section,.fund-op-card,.modal-content,.fund-card) {
   border-radius:14px;
   border:1px solid var(--border-default);
-  box-shadow:0 3px 12px #0e285607;
+  box-shadow:var(--glass-shadow);
   background:var(--bg-card);
 }
 .app-layout :is(.setting-item,.about-row,.sync-row) { gap:12px; line-height:1.55 }
-.app-layout :is(.auth-card,.settings-body,.manage-body,.detail-body) input { border-radius:9px; min-height:40px }
+.app-layout :is(.auth-card,.settings-body,.manage-body,.detail-body) input:not([type=checkbox],[type=radio]) { border-radius:9px; min-height:40px }
 .app-layout .sync-zone .sync-value { overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 .app-layout :is(.auth-card,.settings-body,.manage-body,.detail-body,.mine-body) button {
   transition:background-color .16s,border-color .16s,color .16s;
@@ -60,4 +94,127 @@ html.dark { --bg-base:#0f172a; --bg-card:#172338 }
 }
 @media (prefers-reduced-motion:reduce) {
   .app-layout *, .app-layout *::before,.app-layout *::after { animation-duration:.01ms!important; transition-duration:.01ms!important }
+}
+
+/* 独立页面与业务表单 */
+.app-layout { font-family:var(--font-ui) }
+.app-layout :is(.page-title,.settings-title,.auth-title,.charity-title,.section-title,.plan-title) {
+  line-height:1.4;
+  font-weight:700;
+}
+.app-layout :is(.back-btn,.reset-icon-btn,.close-btn,.browser-btn,.all-settings) {
+  border-radius:10px;
+  border-color:transparent;
+  background:var(--bg-surface);
+  color:var(--text-secondary);
+}
+.app-layout :is(.back-btn,.reset-icon-btn,.close-btn,.browser-btn,.all-settings):hover {
+  background:var(--color-primary-glow);
+  color:var(--color-primary);
+}
+.app-layout :is(.form-input,.select-input,.input-base,.stock-input-inline):focus {
+  border-color:var(--color-primary);
+  box-shadow:0 0 0 3px var(--color-primary-glow);
+}
+.app-layout .manage-body .batch-bar { border-radius:12px; box-shadow:none; flex-wrap:wrap; gap:8px }
+.app-layout .manage-body .batch-actions { flex-wrap:wrap; gap:6px }
+.app-layout .manage-body .card-info { flex-direction:column; align-items:flex-start; gap:6px }
+.app-layout .card-info .card-name { max-width:100%; font-size:15px; line-height:1.5; font-weight:600 }
+.app-layout .card-info .card-code-badge { font-size:12px; padding:2px 6px; letter-spacing:.03em }
+.app-layout .fund-op-card .card-data { text-align:right; font-variant-numeric:tabular-nums }
+.app-layout .fund-op-card .card-btns { padding-top:12px; margin-top:14px; border-top:1px solid var(--border-default) }
+.app-layout .fund-op-card.card-selected { border-color:var(--color-primary); background:var(--bg-card-hover) }
+.app-layout :is(.fund-op-card,.detail-body) .op-btn { border-radius:9px; font-weight:500 }
+.app-layout :is(.card-btns,.op-btns) .op-btn:first-child:not(.op-active) {
+  background:var(--color-primary-glow);
+  color:var(--color-primary);
+  border-color:transparent;
+}
+.app-layout .card-btns .op-del { color:var(--color-rise); background:transparent; border-color:transparent }
+.app-layout :is(.fund-op-card,.detail-body) .op-form { padding:14px; border-radius:12px }
+.app-layout :is(.manage-body,.detail-body) .form-btn {
+  min-height:44px;
+  padding-inline:14px;
+  border-radius:10px;
+  font-size:14px;
+}
+.app-layout :is(.manage-body,.detail-body) .form-confirm {
+  color:white;
+  background:var(--accent-gradient);
+  border-color:transparent;
+}
+.app-layout .manage-body .empty-tip { flex-direction:column; gap:16px; text-align:center; grid-column:1/-1 }
+.manage-body .empty-tip a { color:var(--color-primary); font-weight:600 }
+.app-layout .fund-detail-pane :is(.detail-header,.section,.task-list,.pending-plan-list) {
+  border-radius:16px;
+  border:1px solid var(--border-default);
+  background:var(--bg-card);
+  box-shadow:var(--glass-shadow);
+}
+.app-layout .detail-body .section-title { font-size:16px }
+.app-layout .detail-body :is(.h-card,.stat-item,.chart-mode-toggle) { border-radius:10px; background:var(--bg-surface) }
+.app-layout .detail-body :is(.h-card-label,.stat-label,.plan-meta) { color:var(--text-muted); font-size:12px }
+.app-layout .detail-body :is(.holdings-row,.plan-item,.task-item) { padding-block:12px; border-color:var(--border-default) }
+.app-layout .detail-body .chart-empty { font-size:14px; color:var(--text-muted) }
+.app-layout .detail-body .chart-box { margin-block:12px }
+.app-layout .news-page .empty-state { flex-direction:column; gap:16px }
+.app-layout .news-header .header-info { min-width:0 }
+.app-layout .news-header .header-title { font-size:15px; font-weight:600; line-height:1.5 }
+.app-layout .news-header .header-source { margin-top:4px; color:var(--text-muted) }
+.app-layout .charity-container { text-align:center; max-width:100% }
+.app-layout .charity-container .charity-title { font-size:20px; color:var(--text-primary) }
+.app-layout .charity-desc { max-width:34em; margin-inline:auto; line-height:1.9 }
+.app-layout .charity-qrcode { margin-inline:auto; border-radius:18px }
+.app-layout .entry-item .entry-icon { background:color-mix(in srgb,currentColor 10%,transparent); border-radius:12px }
+.app-layout .entry-item .entry-desc { line-height:1.55; color:var(--text-muted); white-space:normal }
+.app-layout .entry-item .entry-arrow { flex-shrink:0; color:var(--text-muted) }
+.app-layout .entry-item:hover .entry-arrow { color:var(--color-primary) }
+.app-layout .auth-page .auth-card {
+  gap:18px;
+  width:min(100%,440px);
+  padding:clamp(20px,4vw,36px);
+  border-radius:22px;
+  background:var(--bg-card);
+  box-shadow:var(--glass-shadow);
+}
+.app-layout .auth-card .auth-title { font-size:24px; letter-spacing:-.025em }
+.app-layout .auth-card .auth-subtitle { margin-top:6px; line-height:1.65 }
+.app-layout .auth-card :is(.input-base,.auth-submit) { min-height:46px; border-radius:11px }
+.app-layout .auth-card .auth-submit { background:var(--accent-gradient); font-weight:600 }
+.app-layout .auth-card .auth-note { line-height:1.7; text-align:center }
+@media(max-width:1023px) {
+  .app-main > :is(.mine-page,.manage-page,.settings-page,.settings-sub-page,.charity-page) {
+    padding-inline:clamp(10px,3.5vw,24px);
+    gap:12px;
+  }
+  .app-layout :is(.manage-header,.settings-header,.charity-header,.news-header).glass-card {
+    padding:6px 8px;
+    border-radius:14px;
+    box-shadow:none;
+  }
+  .app-layout :is(.mine-body,.settings-body) .entry-list.glass-card {
+    padding:0;
+    border:0;
+    box-shadow:none;
+    background:none;
+    display:grid;
+    gap:10px;
+  }
+  .app-layout .entry-list .entry-item .entry-icon { width:40px; height:40px; flex:none; display:grid; place-items:center }
+  .app-layout .entry-list .entry-item { background:var(--bg-card); padding:16px; border:1px solid var(--border-default); gap:12px }
+  .app-layout .entry-list .entry-label { font-size:15px; font-weight:600 }
+  .app-layout .mine-body .user-card { padding:22px 16px; border-radius:18px }
+  .app-layout .manage-body .fund-op-card { padding:14px }
+  .app-layout .manage-body .card-row-top { align-items:center }
+  .app-layout .manage-body .card-checkbox { padding:0 }
+  .app-layout .manage-body .op-btn { padding-inline:10px }
+}
+@media(max-width:360px) {
+  .app-layout .manage-body .op-btn { padding-inline:6px }
+  .app-layout .manage-body .card-btns { gap:4px }
+  .app-layout .entry-list .entry-item { padding:12px }
+  .app-layout :is(.fund-op-card,.detail-body) .op-form { padding:10px }
+}
+@media(min-width:768px) and (max-width:1023px) {
+  .app-layout :is(.settings-sub-page,.manage-page,.charity-page,.mine-page,.settings-page) { max-width:760px; margin-inline:auto; width:100% }
 }

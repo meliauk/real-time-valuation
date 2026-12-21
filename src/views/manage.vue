@@ -128,7 +128,8 @@
         </div>
 
         <div v-if="fundStore.fundCodes.length === 0" class="empty-tip">
-          <p class="text-muted">暂无关注基金，请在首页搜索添加</p>
+          <p class="text-muted">添加基金后，即可在这里管理持仓</p>
+          <router-link to="/">前往看板添加基金 →</router-link>
         </div>
       </div>
     </div>

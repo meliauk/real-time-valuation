@@ -240,3 +240,24 @@
   .settings-sub-page .theme-btn { min-height: 44px; }
   .settings-sub-page .select-input { max-width: 48%; }
 }
+
+/* 外观与设置分组 */
+.settings-body .setting-info { gap:5px }
+.settings-body .setting-label { font-weight:600 }
+.settings-body :is(.setting-desc,.sync-hint,.about-disclaimer,.clear-option-desc) { line-height:1.65; overflow-wrap:anywhere }
+.settings-body .theme-switch { padding:4px; border:1px solid var(--border-default); border-radius:12px }
+.settings-body .theme-btn { justify-content:center; border-radius:8px; font-size:14px }
+.settings-body .theme-btn.active { background:var(--accent-gradient); box-shadow:0 2px 6px #1546bf24 }
+.settings-body :is(.select-input,.chip,.btn-sync) { border-radius:10px }
+.settings-body .sync-row { flex-wrap:wrap; padding-block:8px }
+.settings-body .about-value { min-width:0; overflow-wrap:anywhere }
+.settings-body .danger-zone { border-radius:12px }
+.settings-body .group-header { margin-bottom:12px }
+@media (max-width:600px) {
+  .app-layout .settings-body .setting-item:has(.theme-switch) { flex-direction:column; align-items:stretch }
+  .settings-body .theme-btn { flex:1; padding-inline:2px; min-width:0 }
+  .app-layout .settings-body .settings-section { padding:16px }
+  .settings-body .setting-item { padding-block:14px }
+  .settings-body .setting-item:first-child { padding-top:0 }
+  .settings-body .setting-item:last-child { padding-bottom:0 }
+}

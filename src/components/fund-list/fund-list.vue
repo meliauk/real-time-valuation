@@ -40,7 +40,6 @@
           <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
         </svg>
       </button>
-      <button class="hdr-btn manage-btn" @click="goManage">操作</button>
       <!-- 隐私眼睛 -->
       <PrivacyPopover v-model:visible="privacyPopoverVisible" />
     </div>
@@ -474,10 +473,6 @@ function toggleViewMode(): void {
 }
 
 // ===== 跳转 =====
-function goManage(): void {
-  router.push('/manage')
-}
-
 function handleRowClick(fundCode: string): void {
   if (longPressTriggered.value) { longPressTriggered.value = false; return }
   router.push(`/fund/${fundCode}`)
@@ -878,13 +873,7 @@ onUnmounted(() => {
   color: var(--color-primary-light);
   background: var(--color-primary-glow);
 }
-.manage-btn {
-  color: var(--color-primary-light);
-  border-color: rgba(99, 102, 241, 0.35);
-}
-.manage-btn:hover {
-  background: rgba(99, 102, 241, 0.12);
-}
+
 
 /* ctrl 列数据行 */
 .ctrl-stack {
@@ -1267,8 +1256,16 @@ onUnmounted(() => {
     table-layout: fixed;
     width: 100%;
   }
-  .fund-table .col-ctrl {width:37%}
-  .fund-table :is(.col-todayProfit,.col-totalProfit,.col-lastNetValue) {width:21%;padding-inline:3px}
+  .fund-table .col-ctrl {width:36%}
+  .fund-table :is(.col-todayProfit,.col-totalProfit) {width:22%;padding-inline:3px}
+  .fund-table .col-lastNetValue {width:20%;padding-inline:3px}
+  .fund-table .dual-main-profit {font-size:clamp(11px,3.35vw,13px)}
+  .fund-table :is(.dual-main-profit,.dual-sub) {
+    max-width:100%;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    text-align:right;
+  }
 
   .card-view { grid-template-columns: 1fr; }
   .card-metrics { grid-template-columns: 1fr 1fr; }
@@ -1304,19 +1301,23 @@ onUnmounted(() => {
   padding:6px 8px;
   border-radius:0;
   gap:6px;
-  justify-content:space-between;
+  justify-content:flex-start;
   box-shadow:none;
   border-bottom:1px solid var(--border-default);
 }
 .fund-list-container .card-toolbar .hdr-btn,
 .fund-list-container .card-toolbar :deep(.btn-eye) {
-  height:36px;
-  min-width:34px;
+  height:40px;
+  min-width:40px;
+  background:var(--bg-surface);
+  border-color:transparent;
+  color:var(--text-secondary);
   padding:0 8px;
   border-radius:8px;
 }
+.card-toolbar > :deep(.el-dropdown) { margin-right:auto }
+.card-toolbar .hdr-btn:hover { color:var(--color-primary) }
 @media (max-width:380px) {
-  .fund-list-container .card-toolbar .manage-btn {display:none}
   .fund-list-container .card-toolbar .sort-btn {max-width:112px}
 }
 </style>

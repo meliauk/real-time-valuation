@@ -69,7 +69,11 @@
         </div>
       </div>
       <div v-else-if="newsItems.length === 0" class="empty-text">
-        暂无今日资讯
+        <svg width="56" height="56" viewBox="0 0 56 56" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="52" height="52" rx="16" fill="currentColor" opacity=".09" />
+          <path d="M17 15h19v26H19q-3 0-3-3V15h1Zm19 8h5v15q0 3-5 3M22 22h8m-8 6h8m-8 6h5" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+        </svg>
+        <strong>暂无今日资讯</strong>
       </div>
       <div v-else class="news-timeline">
         <div

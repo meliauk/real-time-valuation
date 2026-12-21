@@ -24,7 +24,8 @@
           </div>
         </template>
         <div v-else class="ibp-empty">
-          点击右上角设置选择要展示的指数
+          <span>选择想在看板上跟踪的指数</span>
+          <button type="button" @click="goSettings">选择指数 →</button>
         </div>
       </div>
       <button class="ibp-settings" @click="goSettings" title="选择指数">
@@ -312,4 +313,25 @@ onDeactivated(() => {
 .text-rise { color: var(--color-rise); }
 .text-fall { color: var(--color-fall); }
 .text-flat { color: var(--text-muted); }
+.ibp-empty button {
+  color:var(--color-primary);
+  font-size:14px;
+  font-weight:600;
+  padding:8px 14px;
+  border-radius:9px;
+  background:var(--color-primary-glow);
+  cursor:pointer;
+}
+.ibp-list .ibp-empty {
+  display:flex;
+  align-items:center;
+  gap:14px;
+  padding-block:0;
+  font-size:13px;
+}
+.desk-side .ibp-empty {
+  flex-direction:column;
+  justify-content:center;
+  height:100%;
+}
 </style>

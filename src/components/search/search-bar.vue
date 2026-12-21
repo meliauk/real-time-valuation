@@ -89,7 +89,7 @@
     <div v-if="settingsStore.showSearchGlow" class="search-glow"></div>
     <div class="search-input-wrap">
       <el-icon class="search-icon" :size="16"><Search /></el-icon>
-      <span class="search-placeholder">搜索基金名称或代码</span>
+      <button type="button" class="search-placeholder" aria-label="搜索基金名称或代码">搜索基金名称或代码</button>
       <div class="divider"></div>
       <button class="camera-btn" title="识图导入">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -333,6 +333,10 @@ defineExpose({ expand })
 }
 
 .search-placeholder {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
   flex: 1;
   font-size: var(--font-sm);
   color: var(--text-tertiary);

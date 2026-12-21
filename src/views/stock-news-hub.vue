@@ -32,15 +32,15 @@
 
     <!-- 各面板保留状态，基金与行业仅在可见时轮询。 -->
     <div class="hub-body">
-      <section class="column">
+      <section class="column" :inert="!isDesktop && activeTab !== 'stocks'">
         <h2 v-if="isDesktop">自选股票</h2>
         <StockFull class="panel" :class="{ active: activeTab === 'stocks' }" />
       </section>
-      <section class="column">
+      <section class="column" :inert="!isDesktop && activeTab !== 'news'">
         <h2 v-if="isDesktop">市场资讯</h2>
         <NewsFull class="panel" :class="{ active: activeTab === 'news' }" />
       </section>
-      <section class="column">
+      <section class="column" :inert="!isDesktop && activeTab !== 'sector'">
         <h2 v-if="isDesktop">基金与行业</h2>
         <SectorFull :active="isDesktop || activeTab === 'sector'" class="panel" :class="{ active: activeTab === 'sector' }" />
       </section>

@@ -26,6 +26,7 @@
 
     <div v-if="!url" class="empty-state">
       <span>暂无文章链接</span>
+      <button class="fallback-link" type="button" @click="goBack">返回上一页</button>
     </div>
     <div v-else class="iframe-wrap">
       <div v-if="loading && !loadTimeout" class="loading-overlay">
