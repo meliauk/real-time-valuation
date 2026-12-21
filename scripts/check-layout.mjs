@@ -56,7 +56,21 @@ async function inspect(width, height, theme) {
       const issues = await page.evaluate(({ desktop, expected }) => {
         const errors = []
         const mobileTable = document.querySelector('.home-page .fund-table')
-        if (mobileTable && mobileTable.offsetWidth > mobileTable.closest('.list-body').clientWidth + 1) errors.push('mobile table overflow')
+        if (expected === '/' && !mobileTable) errors.push('missing mobile table')
+        if (mobileTable) {
+          const body = mobileTable.closest('.list-body')
+          const headers = mobileTable.tHead.rows[0].cells
+          const first = headers[0].getBoundingClientRect()
+          const bounds = body.getBoundingClientRect()
+          const initial = body.scrollLeft
+          if (headers.length !== 4) errors.push('mobile table columns')
+          body.scrollLeft = body.scrollWidth
+          if (body.clientWidth < 480 && body.scrollLeft === 0) errors.push('mobile table cannot scroll')
+          if (Math.abs(headers[0].getBoundingClientRect().left - first.left) > 1) errors.push('fund name moved')
+          const last = headers[headers.length - 1].getBoundingClientRect()
+          if (last.right > bounds.right + 1 || last.left < first.right - 1) errors.push('last column obscured')
+          body.scrollLeft = initial
+        }
         const tools = document.querySelector('.home-page .card-toolbar')
         if (tools && tools.scrollWidth > tools.clientWidth + 1) errors.push('mobile tools overflow')
         const main = document.querySelector('.app-main')
@@ -98,7 +112,7 @@ async function inspect(width, height, theme) {
     await page.locator('.modal-card .btn-cancel').click()
     await page.locator('.settings-sub-page .all-settings').click()
     await page.locator('.settings-page a[href$="/settings/appearance"]').click()
-    await page.locator('.theme-btn:not(.active)').click()
+    await page.getByRole('button', { name: theme === 'light' ? '暗色' : '亮色', exact: true }).click()
     await page.waitForFunction(old => document.documentElement.classList.contains('light') !== (old === 'light'), theme)
     if (width === 1440) {
       await page.goto(origin + '#/pc')
@@ -117,7 +131,7 @@ async function inspect(width, height, theme) {
 }
 
 try {
-  for (const theme of ['light','dark']) {
+  for (const theme of ['light','dark','pure-white']) {
     const sizes = [[320,568],[360,640],[390,844],[768,1024],[844,390],[1024,768],[1440,900]]
     while (sizes.length) await Promise.all(sizes.splice(0, 3).map(([w,h]) => inspect(w,h,theme)))
   }

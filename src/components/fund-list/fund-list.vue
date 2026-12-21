@@ -1255,13 +1255,14 @@ onUnmounted(() => {
 
 /* ===== 移动端 ===== */
 @media (max-width: 767px) {
-  .fund-table {
-    table-layout: fixed;
-    width: 100%;
+  /* 让 list-body 同时处理横滑和纵滑，保持表头与首列使用同一个滚动容器。 */
+  .fund-list-container:not(.pc-mode) .fund-table { min-width:480px }
+  .fund-table .col-ctrl { width:144px }
+  .fund-table th.sticky-col-header { z-index:4 }
+  .fund-table :is(.col-todayProfit,.col-totalProfit,.col-lastNetValue) {
+    width:auto;
+    padding-inline:8px;
   }
-  .fund-table .col-ctrl {width:36%}
-  .fund-table :is(.col-todayProfit,.col-totalProfit) {width:22%;padding-inline:3px}
-  .fund-table .col-lastNetValue {width:20%;padding-inline:3px}
   .fund-table .dual-main-profit {font-size:clamp(11px,3.35vw,13px)}
   .fund-table :is(.dual-main-profit,.dual-sub) {
     max-width:100%;
