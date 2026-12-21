@@ -1,5 +1,5 @@
 import { Redis } from 'ioredis'
-import { db } from './quality.js'
+import { db, privateReport } from './quality.js'
 import { dateOK } from './reconcile.js'
 import { metrics } from './alerts.js'
 import { verifiedOwner } from './sync-auth.js'
@@ -62,10 +62,10 @@ export function qualityRoutes(app:FastifyInstance,cfg:Config,prefix:string,redis
   })
   app.get('/api/v1/admin/quality',async(req,reply)=>{
     reply.header('Cache-Control','no-store')
-    if (!cfg.admins.length || !cfg.checked.length) return reply.code(404).send()
+    if (!cfg.admins.length || (!cfg.checked.length && !cfg.privateCodes.length)) return reply.code(404).send()
     const owner=await verifiedOwner(cfg,req.headers.authorization).catch(()=>undefined)
     if (!owner || !cfg.admins.includes(owner)) return reply.code(403).send()
-    const report=await metrics(cfg)
+    const report=cfg.privateCodes.length ? await privateReport(cfg) : await metrics(cfg)
     const start=Date.now()
     const ok=redis ? await redis.ping().then(()=>true,()=>false) : null
     report.services.push({name:'Redis',ok,ms:redis ? Date.now()-start : null})

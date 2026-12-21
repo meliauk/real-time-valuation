@@ -1,5 +1,5 @@
 import { config } from './config.js'
-import { checkWindow, retryDays } from './quality.js'
+import { checkWindow, retryDays, collectPrivate } from './quality.js'
 import { notifyQuality } from './alerts.js'
 import { connectRedis } from './data.js'
 import { collect, windows } from './collector.js'
@@ -8,8 +8,22 @@ const env = process.env
 const day = (offset: number) => new Date(Date.now() + 28800000 - offset * 86400000).toISOString().slice(0,10)
 
 async function main() {
-  if (env.COLLECT_ENABLED !== 'true') return console.info('Collection disabled')
   const cfg = config(env)
+  if (cfg.privateCodes.length) {
+    async function compare() {
+      let completed=0
+      for (const code of cfg.privateCodes) {
+        try {
+          await collectPrivate(cfg,code,day(6),day(0))
+          completed++
+        } catch { console.warn('Private sample unavailable') }
+      }
+      console.info('Private comparisons saved',completed,'of',cfg.privateCodes.length)
+      setTimeout(()=>compare().catch(stop),cfg.privateMs)
+    }
+    return compare()
+  }
+  if (env.COLLECT_ENABLED !== 'true') return console.info('Collection disabled')
   const source = env.COLLECT_URL
   if (!source || cfg.mode !== 'supabase' || !cfg.hot.length) throw Error('Missing collector settings')
   const args = process.argv.slice(2)

@@ -38,6 +38,9 @@ export function config(env: NodeJS.ProcessEnv) {
   }
   const codes = (value = '') => [...new Set(value.split(',').map(x => x.trim()).filter(Boolean))]
   const checked = codes(env.NAV_CHECK_CODES)
+  const privateCodes = codes(env.PRIVATE_NAV_CODES)
+  if (privateCodes.length && (mode!=='supabase' || checked.length || env.COLLECT_ENABLED==='true'
+    || privateCodes.length>20 || privateCodes.some(c=>!/^\d{6}$/.test(c)))) throw Error('Invalid private comparison configuration')
   const delayed = codes(env.NAV_DELAYED_CODES)
   const admins = codes(env.QUALITY_ADMINS)
   const secondary = env.NAV_VERIFY_URL || ''
@@ -55,6 +58,9 @@ export function config(env: NodeJS.ProcessEnv) {
     if (new Set(hosts).size !== hosts.length) throw Error('Independent NAV origins required')
   }
   return {
+    privateCodes,
+    privateMs: integer('PRIVATE_NAV_SECONDS',1800,900,86400)*1000,
+    closedDays: codes(env.PRIVATE_NAV_CLOSED),
     checked, delayed, admins, secondary, official, webhook,
     verifyToken: env.NAV_VERIFY_TOKEN, managerToken: env.NAV_MANAGER_TOKEN,
     dueHour: integer('NAV_DUE_HOUR', 23, 0, 23),
