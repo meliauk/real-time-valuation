@@ -19,7 +19,6 @@
 import type { FundValuation } from '@/modules/fund/fund-types'
 import { FUND_VALUATION_CONFIG } from '@/config/constants'
 import { loadSinaSeries } from '../intraday/sina-series'
-import { safeParseFloat } from '@/shared/utils/safe-math'
 import { isValidFundCode } from '@/shared/utils/validation'
 
 /** 取基金盘中估值（新浪，带重试）。失败返回 null。 */
@@ -28,8 +27,7 @@ export async function fetchFundgz(fundCode: string): Promise<FundValuation | nul
 
   for (let attempt = 1; attempt <= FUND_VALUATION_CONFIG.FUNDGZ_RETRIES; attempt++) {
     try {
-      const result = await fetchSinaEstimate(fundCode)
-      if (result) return result
+      return await fetchSinaEstimate(fundCode)
     } catch {
       // 本轮失败，继续重试
     }
@@ -48,13 +46,16 @@ async function fetchSinaEstimate(fundCode: string): Promise<FundValuation | null
 
   // 末条为最新盘中点
   const last = networth[networth.length - 1]
-  const gz = safeParseFloat(last.pre_nav)
+  if (!last || !['number','string'].includes(typeof last.pre_nav)
+    || !['number','string'].includes(typeof last.growthrate)) return null
+  const gz = Number(last.pre_nav)
   if (!Number.isFinite(gz) || gz <= 0) return null
 
   // growthrate 是小数（0.025），转百分比（2.5）
   if (last.growthrate == null || String(last.growthrate).trim() === '' || !Number.isFinite(Number(last.growthrate))) return null
   const gszzl = Math.round(Number(last.growthrate) * 100 * 100) / 100
 
+  if (!Number.isFinite(gszzl) || gszzl < -100) return null
   // gztime：pre_date + min_time（如 "2026-07-21 11:31"，去掉秒）
   let gztime = ''
   if (last.pre_date && last.min_time) {
@@ -63,6 +64,9 @@ async function fetchSinaEstimate(fundCode: string): Promise<FundValuation | null
     gztime = last.pre_date
   }
 
+  if (!/^\d{4}-\d\d-\d\d( (?:[01]\d|2[0-3]):[0-5]\d)?$/.test(gztime)) return null
+  const timestamp = Date.parse((gztime.length === 10 ? gztime + 'T00:00' : gztime.replace(' ', 'T')) + '+08:00')
+  if (!(timestamp <= Date.now())) return null
   return {
     fundcode: fundCode,
     name: data?.name || data?.fund_name || '',

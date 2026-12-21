@@ -20,6 +20,7 @@ function schedule(ms: number) {
 
 export function resetOutbox() {
   generation++
+  delay = 1000
   clearTimeout(timer)
   localStorage.removeItem(dirty)
   localStorage.removeItem(pending)
@@ -83,13 +84,16 @@ export async function drain(manual = false) {
     }
     const job = JSON.parse(frozen)
     syncState.value = '同步中'
-    const result = await syncUserConfig(email, job.payload, job.expected)
+    const result = await syncUserConfig(email, job.payload, job.expected, job.ticket)
     if (epoch !== generation || currentEmail() !== email) return
     if (hasFailedWrite(durable)) {
       syncState.value = '本地保存失败，请检查空间'
       return
     }
     if (result.pending) {
+      if (result.ticket && result.ticket !== job.ticket && localStorage.getItem(pending) === frozen) {
+        localStorage.setItem(pending, JSON.stringify({ ...job, ticket: result.ticket }))
+      }
       syncState.value = '等待云端确认'
       schedule(Math.min(delay, 15000))
       delay = Math.min(15000, delay * 2)

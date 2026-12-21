@@ -25,16 +25,18 @@ npm --prefix server start
 | GET `/api/v1/etf-flow/510300` | 单只 ETF 备用日线，校验沪深代码、日期和金额分项。仅允许固定东方财富来源，503 表示不可用或已禁用 |
 | GET `/api/v1/funds/000001` | 六位代码保留前导零。看 status 和净值所属日 navDate |
 | POST `/api/v1/funds/batch` | 发送 `{"codes":["000001","000002"]}`，每批 1 到 100 个代码，逐项查看 items |
+| GET `/api/v1/estimates` 与 `/api/v1/estimates/stream` | 配置授权模型源后提供热点基金快照及增量推送，详见[数据源文档](../docs/DATA_SOURCES.md) |
+| GET `/api/v1/sync/:ticket` | 使用原账号的 Bearer 令牌。202 排队，200 核对 version，404 无有效回执，503 暂不可用 |
 | POST `/api/v1/sync` | 启用同步后可用。带用户令牌、预期版本 expected 和快照 payload，最大 512 KiB |
 
-单查 ok 表示读到有效结果，stale 表示只可参考的旧记录，404 missing 表示查不到，503 表示不可用或数据模式关闭。`publishedAt` 是披露时间，`fetchedAt` 是读取时间。`dailyReturn` 为百分数，null 不能填成零。
+北京时间 16:00 至次日 01:00 净值查询缓存有效 15 秒，其余时段 60 秒。单查 ok 表示读到有效结果，stale 表示只可参考的旧记录，404 missing 表示查不到，503 表示不可用或数据模式关闭。`publishedAt` 是披露时间，`fetchedAt` 是读取时间。`dailyReturn` 为百分数，null 不能填成零。
 
 ## 账号异步同步
 
 1. 在独立 Supabase 项目先审核[账号表](sql/user-sync.sql)，再安装[队列写入函数](sql/user-sync-queue.sql)。已有库先备份，确认旧账号归属和权限变更，禁止凭同名直接绑定。用[账号测试](tests/sync.sql)和[队列测试](tests/sync-queue.sql)核对隔离和冲突。
 2. 配置 DATA_MODE=supabase、SUPABASE_URL、SUPABASE_KEY、SYNC_ENABLED=true 和 FRONTEND_ORIGIN。需要排队时启用 REDIS_ENABLED，按[首次部署](../docs/DEPLOY.md#首次部署)配置连接。
 3. 重启后台。启用队列时消费任务随服务启动。前端构建的 VITE_SYNC_API_URL 指向可信接口源地址，不带路径。生产构建省略该变量会使用项目默认 API，显式设为空字符串才走直连 save_snapshot。
-4. API 校验用户身份后才接收快照。202 表示还在等待，返回正版本号才算成功。版本冲突需在客户端核对。关闭队列前先暂停新增写入，核对积压。
+4. API 校验用户身份后才接收快照。入队后最多轮询三次，每次间隔 250 毫秒。202 返回 ticket，表示还在等待，返回正版本号才算成功。版本冲突需在客户端核对。关闭队列前先暂停新增写入，核对积压。
 
 ## 采集和回填
 
@@ -48,9 +50,17 @@ npm --prefix server run collect
 npm --prefix server run collect -- 2025-01-01 2025-03-31
 ~~~
 
-常驻进程启动即拉取上海日期最近七天，整轮结束后等待 REFRESH_SECONDS。回填日期含首尾，按最多 31 天拆分，逐只处理 HOT_FUNDS。网络错误、超时、429 和 5xx 最多尝试三次，退避 0.5、1 秒。回填有失败、缺失、异常或冲突时返回非零，按日志重跑相同区间。默认关闭时两种命令均不发请求。
+常驻进程启动即拉取上海日期最近七天，整轮结束后等待 REFRESH_SECONDS。回填日期含首尾，按最多 31 天拆分，按 COLLECT_CONCURRENCY 处理 HOT_FUNDS（默认 1，最大 5）。网络错误、超时、429 和 5xx 最多尝试三次，退避 0.5、1 秒。回填有失败、缺失、异常或冲突时返回非零，按日志重跑相同区间。默认关闭时两种命令均不发请求。
 
 ## HTTP JSON 样例
+
+### 可选双源核验与监控
+
+按[部署步骤](../docs/DEPLOY.md#启用核验)复用现有 Supabase 和 Redis。核验源及可选管理人源与主源一样接收 code、from、to，返回 expected 日期数组和 rows 净值数组。source 必须标识真实上游。主源可增加 deadlines 对象，例如 `{"2025-01-03":"2025-01-06T23:00:00+08:00"}` 指定披露期限。非兼容格式需要供应商适配。请求凭据分别配置，禁止写入前端。
+
+- `GET /api/v1/verified/000001` 只接受核验清单内的基金，返回 version 与最近八条 rows。带 from、to 时按闭区间返回，单次跨度最多 365 天。未核验行不返回净值。页面请求只读库。
+- `GET /api/v1/admin/quality` 需要 Supabase 会话 Bearer 令牌和服务端管理员 ID 授权。未配置返回 404，无权限返回 403。明细最多 100 条。Redis 命中率只统计本 API 实例的核验快照查询。
+- 告警使用单个常驻采集进程，向 HTTPS Webhook POST `{"opened":["000001/2025-01-02/conflict"],"recovered":[]}`。接收端应支持重复投递。成功后保存通知状态，失败下轮再试。数据库不可用期间仅进程内记录该故障的通知状态。采集进程整体停机需外部存活监控。
 
 GET 请求附带 code、from、to。expected 是该基金区间内到期应披露的净值日，须独立于实际返回的 rows 生成。休市、尚未到披露时间的日期不列入。单位净值和百分数使用十进制字符串。
 

@@ -1,5 +1,13 @@
 # 03 怎么把网页发布出去
 
+## 启用核验
+
+1. 既有 Supabase 已执行 fund-nav.sql、nav-ingestion.sql 时，只需先备份，再在 SQL 编辑器执行 [nav-quality.sql](../server/sql/nav-quality.sql)。新表和函数仅服务端使用，账号同步表不变。[事务测试](../server/tests/nav-quality.sql)仅在隔离库运行。
+2. 按 [server/.env.example](../server/.env.example) 配置 API 和采集进程。NAV_CHECK_CODES 为 HOT_FUNDS 的子集，逗号分隔六位代码。配置主源 COLLECT_URL、独立源 NAV_VERIFY_URL、可选管理人 NAV_MANAGER_URL 及各自令牌。核对真实上游独立性、授权、历史覆盖和[披露口径](DATA_SOURCES.md#f007-数据保留边界)。启用 COLLECT_ENABLED，重建并重启服务端。显式回填持仓起始日期至最近交易日，核对后只运行一个常驻采集进程。
+3. QUALITY_ADMINS 填允许访问的 Supabase 用户 UUID 列表，QUALITY_WEBHOOK 填接受[告警格式](../server/README.md#可选双源核验与监控)的 HTTPS 地址。QUALITY_SLOW_MS 默认 3000。两项可独立关闭。保留既有 Redis 连接配置。
+4. 确认核验接口返回可信结果后将 GitHub Actions 变量 VITE_NAV_CHECK_CODES 与 NAV_CHECK_CODES 对齐，重新构建前端。核验代码优先于 VITE_NAV_MODE。用管理员和普通账号分别检查设置页。空清单保持旧路径，旧客户端不会强制核验。
+5. 回退时先暂停采集，保留前端核验清单并停用服务端核验读取，检查受影响基金是否停止结算。确认原源可用后再同步清空两端清单并重建。保留异常、净值和更正记录。可单独清空 QUALITY_WEBHOOK 或 QUALITY_ADMINS 并重启相应进程。
+
 [01 功能与操作](../README.md) → [02 数据怎么来](DATA_FLOW.md) → **部署发布**
 
 | 现在要做什么 | 从哪里开始 |
@@ -63,6 +71,12 @@ npm run preview
 `npm run dev:local` 可连接真实账号。`npm run deploy` 仅走 gh-pages 命令，不执行上述主站和后台发布流程。
 
 </details>
+
+## 可选估值与同步升级
+
+先部署后台，再部署前端。升级沿用原队列表和 RPC，无新增 SQL。验证带令牌的 `GET /api/v1/sync/:ticket` 能区分 202、200、404 和 401。反向代理需允许 GET。回滚前先检查待处理任务，不清空 Redis。
+
+授权模型推送默认关闭。按[数据源接入说明](DATA_SOURCES.md#接入自备数据源)配置后台后，验证快照与事件流，关闭代理对 SSE 的缓冲。前端在构建环境设置 `VITE_ESTIMATE_STREAM=true`，初次保持 `VITE_ESTIMATE_CODES` 为空。当前自动发布工作流没有显式传入这两个变量，使用默认关闭配置。回滚时清空白名单、关闭订阅并重新构建。
 
 ## 首次部署
 

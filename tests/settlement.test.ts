@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import dayjs from 'dayjs'
 import { useHoldingStore } from '@/modules/holding/holding-store'
+import { replayVerified } from '@/modules/holding/settlement'
 import { getPreviousTradingDay, fundRules } from '@/modules/fund/valuation/cn-trading-day'
 import { fetchPingzhongTrend } from '@/modules/fund/valuation/pingzhongdata-fetch'
 
@@ -12,6 +13,17 @@ vi.mock('@/shared/cache/local-storage-io', () => ({
   loadJSON: vi.fn(), saveJSON: vi.fn(), loadString: vi.fn(), saveString: vi.fn(),
 }))
 const code = '000001'
+it('更正从原始金额重放，旧版本和被手工更改的持仓不覆盖',()=>{
+  const h={id:'test',fundCode:code,holdingDate:days[0],createdAt:1,settled:false,shares:100,
+    costPrice:1,lastConfirmedDate:days[0],yesterdayAmount:100}
+  const first=replayVerified(h,rows,days[2],1,[])!
+  expect(first.yesterdayAmount).toBe(110)
+  const edited=[rows[0],{...rows[1],growth:5},rows[2]]
+  const next=replayVerified(first,edited,days[2],2,[days[1]])!
+  expect(next.yesterdayAmount).toBe(105)
+  expect(replayVerified(next,rows,days[2],1,[])).toBeNull()
+  expect(replayVerified({...next,shares:50},rows,days[2],3,[])).toBeNull()
+})
 const days = ['2026-12-14', '2026-12-15', '2026-12-16']
 const rows = days.map((date, i) => ({ date, nav: [1, 1.1, 0.9][i], growth: [0, 10, 0][i] }))
 const values = (index = 2, gszzl = 0) => new Map([[code, {

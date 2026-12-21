@@ -1,27 +1,47 @@
 import { API_URLS, LSJZ_CONFIG } from '@/config/constants'
 import { runScriptTask } from '@/shared/net/script-data-locks'
 import { isValidFundCode } from '@/shared/utils/validation'
+import { getPreviousTradingDay } from '../valuation/cn-trading-day'
 import { getBeijingTodayStr } from '@/shared/utils/date-format'
 
 interface NetWorthPoint { x: number; y: number | string; equityReturn?: number | null }
 interface Snapshot {
   netWorthData: NetWorthPoint[] | null
   windowData: Record<string, any>
+  rememberRecent?: (rows: NetWorthPoint[]) => void
 }
 
 const snapshots = new Map<string, { at: number; data: Snapshot }>()
 
+// 仅保留校验后的最近四条，完整脚本的刷新会使相同代码的摘要失效。
+const compact = new Map<string, { at:number; rows:NetWorthPoint[] }>()
+
 // 共享同一份原始快照，各消费者自行提取字段，避免同一个任务键返回不同结构。
-export async function loadFundSnapshot(code: string): Promise<Snapshot | null> {
+export async function loadFundSnapshot(code: string, latestOnly = false): Promise<Snapshot | null> {
   if (!isValidFundCode(code)) return null
   const day = getBeijingTodayStr()
   const key = day + ':' + code
   const hit = snapshots.get(key)
-  if (hit && Date.now() - hit.at < 60_000) return hit.data
+  const now = Date.now()
+  if (hit && hit.at <= now && now - hit.at < 60_000) return hit.data
+  const recent = latestOnly && compact.get(key)
+  if (recent && now >= recent.at) {
+    const hour = new Date(now + 28800000).getUTCHours()
+    const latest = new Date(recent.rows[recent.rows.length - 1].x + 28800000).toISOString().slice(0,10)
+    const normal = hour >= 9 && hour < 15 && latest >= getPreviousTradingDay(undefined,code)
+    if (now - recent.at < (normal ? 180000 : 60000)) return { netWorthData:recent.rows, windowData:{} }
+  }
   return runScriptTask('pz:' + key, async () => {
     const data = await loadRaw(code)
     if (!data || getBeijingTodayStr() !== day) return null
+    compact.delete(key)
     if (data.netWorthData?.length) {
+      const at = Date.now()
+      data.rememberRecent = rows => {
+        if (!rows.length || snapshots.get(key)?.data !== data) return
+        if (compact.size >= 512) compact.delete(compact.keys().next().value!)
+        compact.set(key,{at,rows})
+      }
       snapshots.delete(key)
       if (snapshots.size >= 64) snapshots.delete(snapshots.keys().next().value!)
       snapshots.set(key, { at: Date.now(), data })

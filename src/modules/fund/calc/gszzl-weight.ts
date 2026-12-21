@@ -24,12 +24,14 @@ type HoldingItem = EstimatedHoldingItem | HoldingDetailItem
  *   单位说明：ratio（持仓占比 %）× changeRate（股票涨跌 %）÷ 100 = 百分数形式的加权涨跌；
  *   下游 gz = dwjz×(1+gszzl/100)、displayRate(gszzl) 均按百分数处理，勿当小数。
  */
-export function computeEstimatedGszzlFromPrevDay(
+export function measureWeights(
   holdings: HoldingItem[],
   quoteMap: Map<string, StockQuoteInfo>,
-): number | null {
+) {
   let totalChange = 0
-  let hasData = false
+  let total = 0
+  let coverage = 0
+  let count = 0
   const seen = new Map<string, number>()
 
   for (const h of holdings) {
@@ -38,12 +40,29 @@ export function computeEstimatedGszzlFromPrevDay(
     if (previous !== undefined && previous !== h.ratio) return null
     if (previous !== undefined) continue
     seen.set(h.stockCode, h.ratio)
+    total += h.ratio
+    if (total > 100.05) return null
     const info = quoteMap.get(h.stockCode)
     if (info && !info.closed && info.changeRate != null && Number.isFinite(info.changeRate) && info.changeRate >= -100) {
       totalChange += h.ratio * info.changeRate / 100
-      hasData = true
+      coverage += h.ratio
+      count++
     }
   }
 
-  return hasData && Number.isFinite(totalChange) ? totalChange : null
+  if (!Number.isFinite(totalChange) || !total) return null
+  return { rate: totalChange, coverage, total, count, positions: seen.size }
+}
+
+export function computeEstimatedGszzlFromPrevDay(holdings: HoldingItem[], quotes: Map<string, StockQuoteInfo>) {
+  const value = measureWeights(holdings, quotes)
+  return value?.count ? value.rate : null
+}
+
+// 不把未报价部分按已报价股票的涨幅放大。
+export function portfolioEstimate(holdings: HoldingItem[], quotes: Map<string, StockQuoteInfo>) {
+  const stats = measureWeights(holdings, quotes)
+  if (!stats || stats.coverage < 10 || stats.coverage < stats.total * 0.6
+    || (stats.count < 2 && stats.coverage < 80)) return null
+  return stats
 }

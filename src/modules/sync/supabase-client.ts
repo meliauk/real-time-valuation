@@ -88,7 +88,7 @@ function authMessage(e: unknown, register: boolean): string {
 }
 
 let refreshing: Promise<string> | undefined
-async function tokenFor(email: string) {
+export async function tokenFor(email: string) {
   const s = session()
   if (!s || s.email !== email) throw Error()
   if (s.expires > Date.now() + 60000) return s.access
@@ -135,36 +135,49 @@ interface SyncResult {
   ok: boolean
   created?: boolean
   pending?: boolean
+  ticket?: string
   conflict?: boolean
   error?: string
 }
 
 export const currentRevision = () => pageVersion
 
-async function saveSnapshot(expected: number, payload: unknown, token: string) {
+async function saveSnapshot(expected: number, payload: unknown, token: string, ticket?: string) {
   const origin = String(import.meta.env.VITE_SYNC_API_URL ?? (import.meta.env.PROD ? 'https://fund-api.v0710.top' : '')).replace(/\/$/, '')
   if (!origin) return request('/rest/v1/rpc/save_snapshot', { expected, payload }, token)
   const url = new URL(origin)
   if (url.origin !== origin || (url.protocol !== 'https:' && url.hostname !== '127.0.0.1')) throw Error()
+  if (ticket && /^[a-f0-9]{64}$/.test(ticket)) {
+    const receipt = await fetch(origin + '/api/v1/sync/' + ticket, {
+      method: 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000),
+      headers: { Authorization: 'Bearer ' + token },
+    })
+    if (receipt.status === 202) return { pending: true, ticket }
+    if (receipt.status === 200) return (await receipt.json()).version
+    if (receipt.status !== 404) throw Error()
+  }
   const response = await fetch(origin + '/api/v1/sync', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify({ expected, payload }),
   })
-  if (response.status === 202) return 'pending'
+  if (response.status === 202) {
+    const id = (await response.json().catch(() => null))?.ticket
+    return { pending: true, ticket: typeof id === 'string' && /^[a-f0-9]{64}$/.test(id) ? id : undefined }
+  }
   if (response.status !== 200) throw Error()
   return (await response.json()).version
 }
 
-export async function syncUserConfig(email: string, data: unknown, expected = pageVersion): Promise<SyncResult> {
+export async function syncUserConfig(email: string, data: unknown, expected = pageVersion, ticket?: string): Promise<SyncResult> {
   const conflict = { ok: false, conflict: true, error: '其他设备已更新，已暂停上传并保留本机数据。请手动同步选择是否加载云端。' }
   try {
     if (localStorage.getItem(conflictKey)) return conflict
     if (expected !== pageVersion) return conflict
     const token = await tokenFor(email)
-    const version = await saveSnapshot(expected, data, token)
+    const version = await saveSnapshot(expected, data, token, ticket)
     if (session()?.access !== token) throw Error()
-    if (version === 'pending') return { ok: false, pending: true }
+    if (version?.pending === true) return { ok: false, pending: true, ticket: version.ticket }
     const requestId = (data as { _syncMeta?: { deviceId?: string } })?._syncMeta?.deviceId
     if (version === 0 && requestId) {
       const remote = await loadUserConfig(email)

@@ -43,6 +43,8 @@ it('净值与详情并发只下载一次，其他基金字段独立', async () =
   await loadFundSnapshot('000901')
   expect(append).toHaveBeenCalledTimes(2)
   vi.advanceTimersByTime(60_001)
+  await fetchPingzhongNavData('000901')
+  expect(append).toHaveBeenCalledTimes(2)
   await loadFundSnapshot('000901')
   expect(append).toHaveBeenCalledTimes(3)
 })
@@ -70,14 +72,16 @@ it('批量查询去重，慢请求不会挡住后续基金', async () => {
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   const seen: string[] = []
+  const published: string[] = []
   const task = batchGetValuation(['000921','000922','000923','000924','000921'], async code => {
     seen.push(code)
     if (code === '000921') await gate
     if (code === '000923') throw Error()
     return { fundType: '混合型', fundName: code }
-  })
+  }, code => published.push(code))
   await vi.advanceTimersByTimeAsync(1)
   expect(seen).toEqual(['000921','000922','000923','000924'])
+  expect(published.sort()).toEqual(['000922','000924'])
   release()
   expect((await task).size).toBe(3)
 })
@@ -95,4 +99,27 @@ it.each(['visible', 'abort'])('隐藏暂停直到 %s', async mode => {
   }
   await pending
   expect(done).toHaveBeenCalledTimes(1)
+})
+
+it('新浪无估值、非法数值或未来时间不重试也不参与收益',async()=>{
+  const before=vi.mocked(jsonpRequest).mock.calls.length
+  for (const value of [null, '1.2junk', 1.2]) {
+    vi.mocked(jsonpRequest).mockResolvedValueOnce({result:{data:{networth:value===null ? [] : [
+      {pre_date:'2026-12-16',min_time:typeof value==='number'?'14:30':'09:45',pre_nav:value,growthrate:0.02}
+    ]}}})
+    expect(await fetchFundgz('000987')).toBeNull()
+  }
+  expect(jsonpRequest).toHaveBeenCalledTimes(before+3)
+})
+
+it('盘中 100 只基金的轻量记录不被完整快照的容量限制淘汰',async()=>{
+  const codes = Array.from({length:100},(_,i)=>String(100000+i))
+  const before = append.mock.calls.length
+  for (const code of codes) await fetchPingzhongNavData(code)
+  vi.advanceTimersByTime(61000)
+  for (const code of codes) await fetchPingzhongNavData(code)
+  expect(append.mock.calls.length - before).toBe(100)
+  vi.advanceTimersByTime(120000)
+  await fetchPingzhongNavData(codes[0])
+  expect(append.mock.calls.length - before).toBe(101)
 })

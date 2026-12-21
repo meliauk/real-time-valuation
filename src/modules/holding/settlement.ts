@@ -5,6 +5,24 @@ import type { LsjzRow } from '@/modules/fund/valuation/lsjz-parser'
 import { fundRules, getNextTradingDay } from '@/modules/fund/valuation/cn-trading-day'
 import { applyDailyRate } from '@/modules/fund/valuation/accumulated-amount'
 
+// Retain a balance baseline across ordinary days. Never reconstruct a trade or corporate action by guessing.
+export function replayVerified(h:Holding, rows:LsjzRow[], end:string, version:number, corrections:string[]) {
+  const day=h.lastConfirmedDate
+  if (!day || h.yesterdayAmount==null || end<day || !version) return null
+  const base=h.verifiedBase ?? {day,amount:h.yesterdayAmount,shares:h.shares,cost:h.costPrice,lastAmount:h.yesterdayAmount,version:0}
+  if (base.shares!==h.shares || base.cost!==h.costPrice || base.lastAmount!==h.yesterdayAmount
+    || version<base.version || corrections.some(d=>d<=base.day) || rows[0]?.date!==base.day) return null
+  if (version===base.version && day===end) return null
+  const sequence=rows.slice(1)
+  const next=settleRows({...h,lastConfirmedDate:base.day,yesterdayAmount:base.amount},sequence,end)
+  if (!next || next.yesterdayAmount==null) return null
+  const event=sequence.some(r=>fundRules[h.fundCode]?.events?.[r.date])
+  next.verifiedBase=event
+    ? {day:end,amount:next.yesterdayAmount,shares:next.shares,cost:next.costPrice,lastAmount:next.yesterdayAmount,version}
+    : {...base,lastAmount:next.yesterdayAmount,version}
+  return next
+}
+
 // 在副本上逐日推进，缺少披露、日历断档或事件无效时整段不落账。
 export function settleRows(holding: Holding, rows: LsjzRow[], end: string) {
   const h = { ...holding }

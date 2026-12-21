@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { confirmedNav } from '@/modules/fund/valuation/nav-api'
+import { confirmedNav, navWindow, decodeWindow } from '@/modules/fund/valuation/nav-api'
 
 const code = '000001'
 const cfg = { mode:'prefer', url:'/test', codes:[code] }
@@ -8,6 +8,14 @@ const data = { code, navDate:original.jzrq, unitNav:'1.1', dailyReturn:'0', publ
 function mock(overrides = {}) {
   vi.stubGlobal('fetch',vi.fn(async () => Response.json({ mode:'supabase', status:'ok', data, ...overrides })))
 }
+it('核验窗口按日阻断冲突、重复和错码，保留零涨幅',()=>{
+  const row={day:data.navDate,state:'verified',nav:data}
+  const read=(...rows:unknown[])=>decodeWindow(code,{version:1,rows})
+  expect(read(row).latest?.gszzl).toBe(0)
+  expect(read(row,{day:'2025-01-03',state:'conflict'}).rows).toEqual([])
+  expect(()=>read(row,row)).toThrow()
+  expect(()=>read({...row,nav:{...data,code:'000002'}})).toThrow()
+})
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 it('并行比对不影响原结果，白名单才切换，零涨幅有效', async () => {
   mock()
@@ -40,4 +48,28 @@ it('批量请求按代码匹配乱序响应，同一代码只请求一次',async
   const values = await Promise.all([code,other,code].map(c=>confirmedNav(c,Promise.resolve(original),{...cfg,codes:['*']})))
   expect(request).toHaveBeenCalledTimes(1)
   expect(values.map(v=>v?.dwjz)).toEqual([1.1,2.5,1.1])
+})
+
+it('已披露今日且旧源阻塞时限时返回，不虚构昨日净值',async()=>{
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2025-01-02T21:00:00+08:00'))
+    mock()
+    const result = confirmedNav(code,new Promise(()=>{}),cfg)
+    await vi.advanceTimersByTimeAsync(165)
+    expect(await result).toMatchObject({jzrq:data.navDate,gszzl:0,recentNavs:[{date:data.navDate,nav:1.1,growth:0}]})
+  } finally { vi.useRealTimers() }
+})
+
+it('按 100 个代码预取，第二个窗口按需启动，重复行不参与确认',async()=>{
+  const codes=Array.from({length:101},(_,i)=>String(i+1).padStart(6,'0'))
+  const item={status:'ok',data}
+  const request=vi.fn(async()=>Response.json({mode:'supabase',items:[item,item]}))
+  vi.stubGlobal('fetch',request)
+  const lookup=navWindow(codes,cfg)
+  expect(await lookup(codes[0])).toBeNull()
+  await lookup(codes[99])
+  expect(request).toHaveBeenCalledTimes(1)
+  await lookup(codes[100])
+  expect(request).toHaveBeenCalledTimes(2)
 })

@@ -25,12 +25,15 @@ import { loadHolidays, reloadHolidays } from '@/modules/fund/services/holiday-se
 import { workerManager } from '@/shared/worker/worker-manager'
 import { getBaseDay } from '@/modules/fund/valuation/cn-trading-day'
 
+import { openSignals, closeSignals } from './valuation/signal-client'
+
 let started = false
 
 /** 启动基金板块（幂等，app 挂载时调一次） */
 export async function startFundModule(): Promise<void> {
   if (started) return
   started = true
+  openSignals()
 
   const store = useFundStore()
 
@@ -135,6 +138,7 @@ export async function startFundModule(): Promise<void> {
 
 /** 停止基金板块（app 卸载/跨日重建用） */
 export function stopFundModule(): void {
+  closeSignals()
   stopEmCloseLoop()
   stopEmRealtimeLoop()
   stopYahooLoop()

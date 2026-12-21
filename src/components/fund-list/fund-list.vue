@@ -134,7 +134,7 @@
                       <span v-if="row.realtimeGszzl != null && isRealtimeBadgeVisible(row.realtimeSource, row.hasHoldingsRatio)" :class="['ctrl-realtime', row.realtimeGszzl > 0 ? 'rt-rise' : row.realtimeGszzl < 0 ? 'rt-fall' : 'rt-flat', row.realtimePlaceholder && 'rt-placeholder']">
                         <span class="rt-dot"></span>
                         <span class="rt-value">{{ row.realtimeGszzl > 0 ? '+' : '' }}{{ row.realtimeGszzl.toFixed(2) }}%</span>
-                        <span class="rt-label">{{ row.realtimeSource || '实时' }}</span>
+                        <span class="rt-label">{{ row.realtimeSource || '实时' }}<span v-if="row.realtimeCoverage != null" class="coverage"> · 覆盖 {{ row.realtimeCoverage.toFixed(0) }}%</span></span>
                       </span>
                       <span v-if="row.rateSourceLabel" class="rate-source" :class="{ confirmed: !row.isEstimated }"
                         :title="'涨跌幅来源：' + row.rateSourceLabel">{{ row.rateSourceLabel }}</span>
@@ -262,7 +262,7 @@
                   <span class="rt-dot"></span>
                   <span class="rt-value">{{ row.realtimeGszzl > 0 ? '+' : '' }}{{ row.realtimeGszzl.toFixed(2) }}%</span>
                 </span>
-                <span class="metric-label">{{ row.realtimeSource || '实时' }}</span>
+                <span class="metric-label">{{ row.realtimeSource || '实时' }}{{ row.realtimeCoverage != null ? ' · 覆盖 ' + row.realtimeCoverage.toFixed(0) + '%' : '' }}</span>
               </div>
             </div>
             <div class="card-sparkline">
@@ -999,6 +999,9 @@ onUnmounted(() => {
   background: rgba(59, 130, 246, 0.16);
   color: #3b82f6;
   line-height: 1.4;
+}
+@media (max-width:767px) {
+  .ctrl-realtime .coverage { display:none }
 }
 .ctrl-realtime.rt-rise { color: #ef4444; }
 .ctrl-realtime.rt-fall { color: #22c55e; }

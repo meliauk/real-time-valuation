@@ -1,6 +1,6 @@
 {
   "name": "zhang-ting-le",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "涨停了 - 基金实时估值系统（多 Worker 并发重构版）",
   "type": "module",
   "scripts": {

@@ -48,6 +48,7 @@ export interface FundRowData {
    *  用于实时胶囊「实时」展示开关——占比有效即显示（与详情页 isHiddenRtSource 同口径），
    *  无占比时加权推算无意义故隐藏。 */
   hasHoldingsRatio?: boolean
+  realtimeCoverage?: number
   realtimeGszzl?: number
   realtimeSource?: string
   realtimeUpdatedAt?: string
@@ -156,13 +157,14 @@ export function useFundData() {
           isEstimated,
           isUpdated,
           hasTodayData,
-          rateSourceLabel: hasTodayData && v?.rateSource
+          rateSourceLabel: v?.verification && v.verification !== '已核验' ? v.verification : hasTodayData && v?.rateSource
             ? v.rateSource + (isEstimated ? '估算' : '确认')
             : undefined,
           hasHoldingsRatio,
           delayDays: v?.delayDays ?? 1,
           // enablePrediction=false 时 recompute 不再推算 realtimeGszzl；透出 undefined 让胶囊/排序无值，
           // 防 valuationMap 残留开关关闭前的旧实时值导致胶囊仍显示。
+          realtimeCoverage: v?.realtimeCoverage,
           realtimeGszzl: settingsStore.enablePrediction ? v?.realtimeGszzl : undefined,
           realtimeSource: settingsStore.enablePrediction ? v?.realtimeSource : undefined,
           realtimeUpdatedAt: settingsStore.enablePrediction ? v?.realtimeUpdatedAt : undefined,

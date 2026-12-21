@@ -20,6 +20,7 @@
 
     <!-- 可滚动主体：各板块设置入口 -->
     <div class="settings-body">
+      <DataQuality />
       <nav class="entry-list glass-card" aria-label="设置分类">
         <RouterLink v-for="item in entries" :key="item.path" class="entry-item" :to="'/settings/' + item.path">
           <span class="entry-icon" :style="{ color: item.color }">
@@ -49,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import DataQuality from './settings/data-quality.vue'
 import { ref } from 'vue'
 import { Monitor, TrendCharts, DataLine, Reading, Grid, Histogram, Coin, InfoFilled, ArrowRight } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'

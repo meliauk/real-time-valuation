@@ -210,6 +210,7 @@ export const SUPABASE_CONFIG = {
   key: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '',
 }
 
+export const NAV_CHECK_CODES = String(import.meta.env.VITE_NAV_CHECK_CODES ?? '').split(',').map(s=>s.trim()).filter(Boolean)
 export const NAV_API = {
   url: String(import.meta.env.VITE_NAV_API_URL ?? '').replace(/\/$/, ''),
   mode: String(import.meta.env.VITE_NAV_MODE ?? 'off'),
@@ -323,9 +324,8 @@ export const FUND_VALUATION_CONFIG = {
   FUNDGZ_RETRY_BACKOFF: 300,
   /** 基金类型缓存 LRU 上限 */
   FUND_TYPE_CACHE_MAX: 200,
-  /** 批量估值并发数（lsjz 走 window.apidata 全局串行回调队列，并发过大会排队争抢导致超时；
-   *  手机端并发能力弱，取 3 兼顾速度与稳定，避免触发 fundgz 重试堆积） */
-  BATCH_CONCURRENCY: 3,
+  // 逐只估值并发上限，完整净值脚本仍由共享锁串行读取。
+  BATCH_CONCURRENCY: 5,
   /** 基金经理检测并发数（取 pingzhongdata，避免串行队列撑满） */
   MANAGER_CHECK_CONCURRENCY: 3,
 } as const

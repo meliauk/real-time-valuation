@@ -20,7 +20,8 @@
 import type { FundValuation } from '@/modules/fund/fund-types'
 import { FUND_VALUATION_CONFIG } from '@/config/constants'
 import { isValidFundCode } from '@/shared/utils/validation'
-import { confirmedNav } from './nav-api'
+import { studyEstimate } from './estimate-study'
+import { confirmedNav, navWindow, requiresCheck, verifiedWindow } from './nav-api'
 import { fetchFundgz } from './fundgz-fetch'
 import { fetchLsjzRealData, type LsjzRealData } from './lsjz-fetch'
 import { detectDelayDays } from './fund-type'
@@ -39,30 +40,35 @@ export type FundTypeResolver = (fundCode: string) => Promise<FundTypeAndName>
 export async function getFundValuation(
   fundCode: string,
   getFundType: FundTypeResolver,
+  localRate?: (code: string) => number | undefined,
+  prefetched?: Promise<LsjzRealData | null>,
 ): Promise<FundValuation | null> {
   if (!isValidFundCode(fundCode)) return null
 
-  // 三路并发
-  const [estimate, lsjzResult, typeAndName] = await Promise.all([
-    fetchFundgz(fundCode),
-    confirmedNav(fundCode, fetchLsjzRealData(fundCode)),
+  // 确认日已到时不等待新浪重试，类型失败时不猜测确认周期。
+  const estimateTask = fetchFundgz(fundCode).catch(() => null)
+  const checked = requiresCheck(fundCode) ? verifiedWindow(fundCode) : null
+  const [lsjzResult, typeAndName] = await Promise.all([
+    checked ? checked.then(x=>x.latest) : confirmedNav(fundCode, fetchLsjzRealData(fundCode), undefined, prefetched),
     getFundType(fundCode),
   ])
+  const delayDays = detectDelayDays(typeAndName.fundType)
+  const alreadyConfirmed = lsjzResult && (lsjzResult.jzrq === getTodayStr()
+    || (delayDays === 2 && lsjzResult.jzrq >= getPreviousTradingDay(undefined, fundCode)))
+  const estimate = alreadyConfirmed ? null : await estimateTask
 
   // 当天无新估算时，不能用昨天的时间戳将昨天净值确认为今日数据。
   const target = isFundDay(fundCode) ? getTodayStr() : getPreviousTradingDay(undefined, fundCode)
   const gzResult = estimate?.gztime?.slice(0, 10) === target ? estimate : null
 
   // 两者都失败
-  if (!gzResult && !lsjzResult) return null
+  if (!gzResult && !lsjzResult && !checked) return null
 
   // 名称：优先 fundgz(新浪)实时名，空则用目录/搜索兜底名(typeAndName.fundName)。
   //   fundgz 失败（尤其 QDII/T+2 新浪无盘中估值）时 typeAndName.fundName 是唯一真名来源——若不补进
   //   result.name，refreshAllValuations 里 stripPlaceholderName 会把占位符"基金(code)"过滤为空、
   //   不写 fundNameMap，导致清缓存后(FUND_NAMES+FUND_CACHE.fundName 同被删)名称再也恢复不了。
   const fundName = gzResult?.name || typeAndName.fundName || ''
-  const delayDays = detectDelayDays(typeAndName.fundType)
-
   // 构建基础 result：fundgz 成功用估算数据，失败时仅从 lsjz 填充 dwjz/jzrq
   // 保留数字字段兼容旧缓存，缺失状态独立标记。
   const result: FundValuation = gzResult
@@ -79,6 +85,13 @@ export async function getFundValuation(
         isEstimated: true,
       }
   result.delayDays = delayDays
+  if (checked) {
+    const info = await checked
+    result.navVersion = info.version
+    result.verification = info.reason || '已核验'
+    result.dwjz = lsjzResult?.dwjz ?? 0
+    result.jzrq = lsjzResult?.jzrq ?? ''
+  }
   // 名称兜底：fundgz 失败(占位符)或新浪返回空名时，用算出的 fundName(含目录兜底)覆盖 result.name，
   //   使 stripPlaceholderName 能拿到真名写回 fundNameMap，resolveFundName 也能直接命中。
   if ((!result.name || result.name === `基金(${fundCode})`) && fundName) {
@@ -93,6 +106,7 @@ export async function getFundValuation(
     mergeLsjzConfirmation(result, lsjzResult, delayDays)
     if (!result.isEstimated) result.rateSource = result.rateMissing ? undefined : lsjzResult.rateSource
   }
+  studyEstimate(result, typeAndName.fundType, lsjzResult, localRate?.(fundCode))
   return result
 }
 
@@ -175,20 +189,23 @@ function mergeLsjzConfirmation(
 export async function batchGetValuation(
   fundCodes: string[],
   getFundType: FundTypeResolver,
+  onValue?: (code: string, value: FundValuation) => void,
+  localRate?: (code: string) => number | undefined,
 ): Promise<Map<string, FundValuation>> {
   const result = new Map<string, FundValuation>()
   if (fundCodes.length === 0) return result
 
   // 任一请求结束便补入下一只，慢接口只占自己的一条并发通道。
-  const codes = [...new Set(fundCodes)]
+  const codes = [...new Set(fundCodes)].filter(code => isValidFundCode(code))
+  const lookup = navWindow(codes)
   let cursor = 0
   async function consume(): Promise<void> {
     while (cursor < codes.length) {
       const code = codes[cursor++]
-      try {
-        const valuation = await getFundValuation(code, getFundType)
-        if (valuation) result.set(code, valuation)
-      } catch { /* 单只失败时继续处理队列 */ }
+      const valuation = await getFundValuation(code, getFundType, localRate, lookup(code)).catch(() => null)
+      if (!valuation) continue
+      result.set(code, valuation)
+      onValue?.(code, valuation)
     }
   }
   await Promise.all(Array.from({ length: Math.min(codes.length, FUND_VALUATION_CONFIG.BATCH_CONCURRENCY) }, consume))

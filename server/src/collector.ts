@@ -13,12 +13,12 @@ export async function retry<T>(run: () => Promise<T>, delay = 500) {
 
 class PermanentError extends Error {}
 
-async function request(url: URL, init: RequestInit) {
+export async function request(url: URL, init: RequestInit) {
   return retry(async () => {
     const res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(15000) })
     if (res.status === 429 || res.status >= 500) throw Error('Temporary upstream failure')
     if (!res.ok) throw new PermanentError('HTTP ' + res.status)
-    return res.json()
+    return res.status===204 ? null : res.json()
   })
 }
 

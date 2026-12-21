@@ -28,7 +28,7 @@ import { classifyShare } from '@/shared/market/market-classify'
 import { stockMarketToTz } from '@/shared/market/market-classify'
 import { resolveMarketTradingDays } from '@/shared/market/trading-day'
 import { normalizeStockCodeTencent } from '@/shared/net/tencent-codec'
-import { computeEstimatedGszzlFromPrevDay } from '@/modules/fund/calc/gszzl-weight'
+import { portfolioEstimate } from '@/modules/fund/calc/gszzl-weight'
 import { beijingNow } from '@/shared/utils/date-format'
 import { fetchEstimatedHoldings, type FetchStockQuotes } from '@/modules/fund/holdings/estimated-holdings'
 import { fetchTop10FromMobileApi } from '@/modules/fund/holdings/f10-mobile-fetch'
@@ -187,6 +187,7 @@ export const useFundStore = defineStore('fund', () => {
   }
 
   function removeFund(code: string): void {
+    removeKey('estimate-study-v1:' + code)
     if (pinRanks.value.has(code)) {
       pinnedCodes.value = pinnedCodes.value.filter(c => c !== code)
       saveJSON(STORAGE_KEYS.PINNED_FUNDS, pinnedCodes.value)
@@ -531,14 +532,24 @@ export const useFundStore = defineStore('fund', () => {
       //    并污染 estimatedGszzlMap（喂 T+2 防闪烁）。T+1 的 gszzl（今日涨跌幅）恒由 fundgz 驱动，不受持仓股票影响；
       //    T+1 的「实时」胶囊走下面 realtime 块，持仓底数已与 T+2 同取 estimatedHoldingsCache（推算持仓）。
       if (v.delayDays === 2 && v.isEstimated) {
-        const gszzl = computeEstimatedGszzlFromPrevDay(holdings, stockPrevDayCache.value)
-        if (gszzl != null) {
+        const estimate = portfolioEstimate(holdings, stockPrevDayCache.value)
+        if (estimate) {
+          const gszzl = estimate.rate
+          v.estimateCoverage = estimate.coverage
           v.rateMissing = false
           v.gszzl = gszzl
           v.rateSource = '持仓'
           if (v.dwjz > 0) v.gz = v.dwjz * (1 + gszzl / 100)
           estimatedGszzlMap.value.set(fundCode, gszzl)
-          persistEstimatedGszzlMap()  // 落盘供下次重启 seedFromCache 恢复（T+2 今日涨跌首屏不 --）
+          persistEstimatedGszzlMap()
+        } else if (v.rateSource === '持仓' || estimatedGszzlMap.value.has(fundCode)) {
+          estimatedGszzlMap.value.delete(fundCode)
+          persistEstimatedGszzlMap()
+          v.rateMissing = true
+          v.gszzl = 0
+          v.gz = 0
+          delete v.estimateCoverage
+          delete v.rateSource
         }
       }
       // 实时加权 → realtimeGszzl（头部胶囊）。确认后也推算——实时估算是独立展示需求。
@@ -566,7 +577,9 @@ export const useFundStore = defineStore('fund', () => {
         if (!realtimeEntryStillValid(info, days)) continue
         realtimeMapForFund.set(h.stockCode, info)
       }
-      const rtGszzl = computeEstimatedGszzlFromPrevDay(holdings, realtimeMapForFund)
+      const live = portfolioEstimate(holdings, realtimeMapForFund)
+      v.realtimeCoverage = live?.coverage
+      const rtGszzl = live?.rate
       if (rtGszzl != null) {
         v.realtimeGszzl = rtGszzl
         v.realtimeSource = rtLabel
@@ -834,7 +847,13 @@ export const useFundStore = defineStore('fund', () => {
 
   /** 请求单只基金估值（写 valuationMap + 更新盘中分时） */
   async function fetchValuation(fundCode: string): Promise<FundValuation | null> {
-    const data = await getFundValuation(fundCode, getFundType)
+    const day = getTodayStr()
+    const data = await getFundValuation(fundCode, getFundType, currentPortfolioRate)
+    const existing = valuationMap.value.get(fundCode)
+    if (day !== getTodayStr() || !fundCodes.value.includes(fundCode)) return null
+    if (existing?.navVersion && data?.navVersion && existing.navVersion>data.navVersion) return existing
+    if (!data?.verification && existing && !existing.isEstimated && isConfirmationFresh(existing)
+      && (data?.isEstimated || (existing.jzrq && data?.jzrq && existing.jzrq > data.jzrq))) return existing
     if (data) {
       valuationMap.value.set(fundCode, data)
       // 多源填充名称：fundgz 成功才有真名，写回映射供 fundgz 失败时兜底
@@ -870,32 +889,56 @@ export const useFundStore = defineStore('fund', () => {
     // no-op：em-realtime service loop 启动后持续刷新实时涨跌
   }
 
-  /**
-   * 刷新所有基金估值（UI 手动刷新 + 定时刷新用）。
-   * 口径：确认值优先只升级不降级（防闪烁）、T+2 保留推算值、保留 realtime 字段、
-   * T+1 防 fundgz 失败归零、更新盘中分时、写缓存、触发持仓 syncYesterdayAmounts/replayGappedHoldings。
-   */
+  // 只把同日五分钟内的持仓行情作为对照模型输入。
+  function currentPortfolioRate(code: string) {
+    const cached = estimatedHoldingsCache.value.get(code)
+    if (!cached || cached.cachedDate !== getTodayStr() || !useSettingsStore().enablePrediction) return
+    const holdings = cached.data.holdings
+    const live = new Map<string, StockQuoteInfo>()
+    const now = Date.now()
+    for (const h of holdings) {
+      const normalized = normalizeStockCodeTencent(h.stockCode).code
+      const quote = stockRealtimeCache.value.get(normalized) ?? stockRealtimeCache.value.get(h.stockCode)
+      if (!quote?.updatedAt || quote.date !== cached.cachedDate || quote.updatedAt > now || now - quote.updatedAt > 300000) continue
+      live.set(h.stockCode, quote)
+    }
+    const estimate = portfolioEstimate(holdings, live)
+    if (estimate && estimate.coverage >= 60) return estimate.rate
+  }
+
+  // 单只估值到达即可显示，整批结束后统一结算。
   async function refreshAllValuations(): Promise<void> {
     if (refreshStatus.value === RefreshStatus.Loading) return
     if (fundCodes.value.length === 0) return
 
     refreshStatus.value = RefreshStatus.Loading
     try {
-      const result = await batchGetValuation(fundCodes.value, getFundType)
-      const refreshedCodes = new Set(result.keys())
       const intradayUpdates: Record<string, IntradayPoint[]> = {}
-
-      for (const [code, valuation] of result) {
+      const refreshedCodes = new Set<string>()
+      const day = getTodayStr()
+      let published = 0
+      let lastPaint = 0
+      await batchGetValuation([...fundCodes.value], getFundType, (code, valuation) => {
+        if (day !== getTodayStr() || !fundCodes.value.includes(code)) return
+        refreshedCodes.add(code)
         const existing = valuationMap.value.get(code)
         // existing 的确认信息是否仍属当日。跨日后昨日确认值必须失去继承权，
         // 否则下面两个防闪烁分支会把昨日 gszzl/jzrq 搬到今天并逐轮自我延续。
         const existingFresh = isConfirmationFresh(existing)
+        if (existing?.navVersion && valuation.navVersion && existing.navVersion>valuation.navVersion) return
+        if (existing && !existing.isEstimated && existing.jzrq && valuation.jzrq && existing.jzrq > valuation.jzrq && !valuation.isEstimated) {
+          refreshedCodes.delete(code)
+          return
+        }
         // 已有确认值，新值反而是估算 → 继承确认状态字段、保留盘中 gz/gztime 供走势图重算
         //   （不论 T+1/T+2，已确认最高优：不被盘中估算覆盖 isEstimated/confirmedGszzl/gszzl/jzrq）。
         //   不用 continue：需放行走势图重算(596-615)，否则已确认基金盘中分时不更新。
         //   ⚠️ 必须同时满足 existingFresh：只比 isEstimated 不比日期时，T+1 次日 fundgz 一出估算
         //   就会继承昨日确认值，今日涨跌幅永久冻结（表现为"清缓存才恢复"）。
-        if (existing && existingFresh && !existing.isEstimated && valuation.isEstimated) {
+        if (!valuation.verification && existing && existingFresh && !existing.isEstimated && valuation.isEstimated) {
+          valuation.prevConfirmedNav = existing.prevConfirmedNav
+          valuation.prevConfirmedGszzl = existing.prevConfirmedGszzl
+          valuation.study = existing.study
           valuation.rateMissing = existing.rateMissing
           valuation.dwjz = existing.dwjz
           valuation.isEstimated = false
@@ -910,6 +953,7 @@ export const useFundStore = defineStore('fund', () => {
         // 同日才可续用（跨日的推算值基于昨日持仓昨收，必须重算）；跨日时回退 estimatedGszzlMap，
         // 该 Map 自带美股基准日戳、跨日已在 restore/clearCrossDayCaches 清空，不会带来旧值。
         if (valuation.delayDays === 2 && valuation.isEstimated) {
+          valuation.estimateCoverage = existing?.estimateCoverage
           const estGszzl = estimatedGszzlMap.value.get(code)
           if (existing?.isEstimated && !existing.rateMissing && isSameBaseDayAsLastRefresh() && Number.isFinite(existing.gszzl)) {
             valuation.rateMissing = existing.rateMissing
@@ -933,6 +977,7 @@ export const useFundStore = defineStore('fund', () => {
         // 跨日失效由 expireCrossDayValuations 统一负责（realtimeUpdatedAt 只有 HH:mm 无法自证日期），
         // 此处不按内容判日期——T+2/QDII 未确认时 jzrq/gztime 本就落后，误判会导致胶囊每次刷新被抹掉。
         if (existing && existing.realtimeGszzl != null) {
+          valuation.realtimeCoverage = existing.realtimeCoverage
           valuation.realtimeGszzl = existing.realtimeGszzl
           valuation.realtimeSource = existing.realtimeSource
           valuation.realtimeUpdatedAt = existing.realtimeUpdatedAt
@@ -950,11 +995,16 @@ export const useFundStore = defineStore('fund', () => {
           }
         }
         valuationMap.value.set(code, valuation)
+        // 首条立即渲染，其余条目按帧合并，持仓结算仍在整批完成后执行。
+        if (++published === 1 || Date.now() - lastPaint >= 80) {
+          valuationMap.value = new Map(valuationMap.value)
+          lastPaint = Date.now()
+        }
         // T+2 水平线走势重新生成
         if (valuation.delayDays === 2 || (valuation.delayDays == null && valuation.gztime && !valuation.gztime.includes(':'))) {
           const points = generateIntradayPoints(valuation, intradayMap.value[code] || [])
           if (points) intradayUpdates[code] = points
-          continue
+          return
         }
         // T+1 追加当前估值点
         if (valuation.gz > 0 && valuation.gztime) {
@@ -970,6 +1020,16 @@ export const useFundStore = defineStore('fund', () => {
               intradayUpdates[code] = [...ex, { time: timePart, value: valuation.gz }]
             }
           }
+        }
+      }, currentPortfolioRate)
+      if (day !== getTodayStr()) {
+        refreshStatus.value = RefreshStatus.Failed
+        return
+      }
+      for (const code of refreshedCodes) {
+        if (!fundCodes.value.includes(code)) {
+          refreshedCodes.delete(code)
+          delete intradayUpdates[code]
         }
       }
       // ⚠️ ref<Map>.set() 不触发响应式——循环内逐个 set 后必须整体重新赋值，首页 fundRows
@@ -998,6 +1058,10 @@ export const useFundStore = defineStore('fund', () => {
           v.rateSource = undefined
           v.gz = 0
         }
+      }
+      if (!refreshedCodes.size) {
+        refreshStatus.value = RefreshStatus.Failed
+        return
       }
       refreshStatus.value = RefreshStatus.Success
       lastRefreshTime.value = Date.now()
@@ -1116,6 +1180,9 @@ export const useFundStore = defineStore('fund', () => {
       v.gz = 0
       v.gztime = ''
       v.realtimeGszzl = undefined
+      v.realtimeCoverage = undefined
+      v.estimateCoverage = undefined
+      v.study = undefined
       v.realtimeSource = undefined
       v.realtimeUpdatedAt = undefined
       changed = true

@@ -33,6 +33,7 @@ pnpm-debug.log*
 /.private/
 .env
 .env.local
+server/.env.prod
 .env.*.local
 
 .screenshots/v210/

@@ -54,7 +54,7 @@ interface PingzhongTrendPoint {
 export async function fetchPingzhongNavData(fundCode: string): Promise<LsjzRealData | null> {
   if (!isValidFundCode(fundCode)) return null
 
-  const rows = await fetchPingzhongTrend(fundCode)
+  const rows = await fetchPingzhongTrend(fundCode, true)
   if (!rows || rows.length === 0) return null
 
   const latest = rows[rows.length - 1]
@@ -81,10 +81,11 @@ const trendCache = new WeakMap<PingzhongTrendPoint[], LsjzRow[]>()
  * @param fundCode 基金代码
  * @returns 升序净值行数组，取数失败返回 null
  */
-export async function fetchPingzhongTrend(fundCode: string): Promise<LsjzRow[] | null> {
+export async function fetchPingzhongTrend(fundCode: string, latestOnly = false): Promise<LsjzRow[] | null> {
   if (!isValidFundCode(fundCode)) return null
 
-  const trend = (await loadFundSnapshot(fundCode))?.netWorthData
+  const snapshot = await loadFundSnapshot(fundCode, latestOnly)
+  const trend = snapshot?.netWorthData
   if (!trend?.length) return null
   const hit = trendCache.get(trend)
   if (hit) return hit
@@ -102,6 +103,11 @@ export async function fetchPingzhongTrend(fundCode: string): Promise<LsjzRow[] |
   if (!rows.length || rows[rows.length - 1].date > today) return null
   if (rows.some((row, i) => i > 0 && row.date === rows[i - 1].date)) return null
 
+  if (snapshot?.rememberRecent) {
+    snapshot.rememberRecent(rows.slice(-4).map(row => ({
+      x: Date.parse(row.date + 'T00:00:00+08:00'), y:row.nav, equityReturn:row.growth,
+    })))
+  }
   trendCache.set(trend, rows)
   return rows
 }

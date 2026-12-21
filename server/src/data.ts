@@ -1,10 +1,77 @@
 import { Redis } from 'ioredis'
+import { db } from './quality.js'
+import { dateOK } from './reconcile.js'
+import { metrics } from './alerts.js'
+import { verifiedOwner } from './sync-auth.js'
+import type { FastifyInstance } from 'fastify'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Config } from './config.js'
 import { validNav, InvalidData, type Nav, type Provider } from './provider.js'
 
-const FRESH = 60_000
+// 披露窗口内更快发现新净值，其余时间保持一分钟缓存。
+export function navTtl(now: number) {
+  const hour = new Date(now + 8 * 3600_000).getUTCHours()
+  return hour >= 16 || hour < 1 ? 15_000 : 60_000
+}
 const KEEP = 24 * 3600_000
+export function qualityRoutes(app:FastifyInstance,cfg:Config,prefix:string,redis?:Redis) {
+  const cache = new Map<string,{version:number;rows:unknown[]}>()
+  const pending = new Map<string,Promise<unknown>>()
+  let reads=0,hits=0
+  async function load(code:string,from?:string,to?:string) {
+    const read = () => db(cfg,'rpc/quality_window',{p_code:code,since_day:from,until_day:to})
+    if (from) return read()
+    // Only reuse snapshots after confirming the durable publication version.
+    const head = await db(cfg,'nav_quality?select=revision&code=eq.'+code+'&order=revision.desc&limit=1')
+    const version = head[0]?.revision
+    if (!Number.isSafeInteger(version)) return {rows:[],version:0}
+    const local=cache.get(code)
+    if (local?.version===version) return local
+    const key=prefix+':quality:'+code+':'+version
+    if (redis?.status==='ready') {
+      reads++
+      try {
+        const raw=await redis.get(key)
+        if (raw) {
+          const entry=JSON.parse(raw)
+          if (entry.version===version && Array.isArray(entry.rows)) {
+            hits++
+            cache.set(code,entry)
+            return entry
+          }
+        }
+      } catch { /* fall through to the database */ }
+    }
+    const entry=await read()
+    if (entry.version===version) {
+      cache.set(code,entry)
+      if (redis?.status==='ready') await redis.set(key,JSON.stringify(entry),'PX',KEEP).catch(()=>undefined)
+    }
+    return entry
+  }
+  app.get<{Params:{code:string};Querystring:{from?:string;to?:string}}>('/api/v1/verified/:code',async(req,reply)=>{
+    reply.header('Cache-Control','no-store')
+    const {code}=req.params
+    if (!cfg.checked.includes(code)) return reply.code(404).send()
+    const {from,to}=req.query
+    if ((from!==undefined || to!==undefined) && (!from || !to || !dateOK(from) || !dateOK(to)
+      || from>to || Date.parse(to)-Date.parse(from)>365*86400000)) return reply.code(400).send()
+    const key=[code,from,to].join(':')
+    if (!pending.has(key)) pending.set(key,load(code,from,to).finally(()=>pending.delete(key)))
+    return pending.get(key)!
+  })
+  app.get('/api/v1/admin/quality',async(req,reply)=>{
+    reply.header('Cache-Control','no-store')
+    if (!cfg.admins.length || !cfg.checked.length) return reply.code(404).send()
+    const owner=await verifiedOwner(cfg,req.headers.authorization).catch(()=>undefined)
+    if (!owner || !cfg.admins.includes(owner)) return reply.code(403).send()
+    const report=await metrics(cfg)
+    const start=Date.now()
+    const ok=redis ? await redis.ping().then(()=>true,()=>false) : null
+    report.services.push({name:'Redis',ok,ms:redis ? Date.now()-start : null})
+    return {...report,reads,hits}
+  })
+}
 type Entry = { data: Nav; at: number }
 type Result = { status: 'ok' | 'stale'; data: Nav; fetchedAt: string }
   | { status: 'missing' | 'unavailable'; code: string }
@@ -60,7 +127,7 @@ export class FundData {
   private async read(code: string, force: boolean): Promise<Result> {
     const key = this.prefix + ':' + code
     let entry = this.memory.get(code)
-    const fresh = () => entry && this.clock() - entry.at < FRESH && this.clock() >= entry.at
+    const fresh = () => entry && this.clock() - entry.at < navTtl(this.clock()) && this.clock() >= entry.at
     if (!fresh() && this.redis?.status === 'ready') {
       try {
         const raw = await this.redis.get(key)

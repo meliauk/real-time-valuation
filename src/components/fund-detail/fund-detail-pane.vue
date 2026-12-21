@@ -9,6 +9,7 @@
         <div class="header-identity">
           <span class="header-name">{{ fundName }}</span>
           <span class="header-code font-number">{{ fundCode }}</span>
+          <span v-if="quality?.verification" class="header-code">{{ quality.jzrq }} {{ quality.verification }}</span>
         </div>
         <div class="header-rate">
           <span v-if="!hasCurrentRate" class="rate-big font-number">--</span>
@@ -31,6 +32,27 @@
 
     <!-- 可滚动内容区 -->
     <div class="detail-body">
+
+    <section v-if="quality && (quality.study || quality.estimateCoverage != null || (settingsStore.enablePrediction && quality.realtimeCoverage != null))" class="section glass-card estimate-quality">
+      <strong>估算依据</strong>
+      <div v-if="quality.estimateCoverage != null && quality.isEstimated">昨收行情覆盖持仓权重 {{ quality.estimateCoverage.toFixed(1) }}%</div>
+      <div v-if="settingsStore.enablePrediction && quality.realtimeCoverage != null">实时行情覆盖持仓权重 {{ quality.realtimeCoverage.toFixed(1) }}%</div>
+      <template v-if="quality.study">
+        <div v-if="quality.study.reference">
+          汇率调整参考 {{ quality.study.reference.rate.toFixed(2) }}% · {{ quality.study.reference.source }}
+          <div>{{ quality.study.reference.asOf }} · 不计入收益</div>
+        </div>
+        <div v-if="quality.study.rate != null && quality.isEstimated">
+          {{ quality.study.selected ? '综合估算' : '对照估算（未计入收益）' }} {{ quality.study.rate.toFixed(2) }}%
+          · {{ quality.study.sources.join(' / ') }}
+        </div>
+        <div v-if="quality.study.count">收盘前平均绝对误差 · 综合 / 新浪（百分点）</div>
+        <div v-for="(n,i) in [5,20,60]" :key="n">
+          <span v-if="quality.study.count >= n">近 {{ n }} 个样本日　{{ quality.study.errors[i]?.toFixed(3) }} / {{ quality.study.baseline[i]?.toFixed(3) }}</span>
+        </div>
+        <div v-if="!quality.study.reference && quality.study.count < 5">已核对 {{ quality.study.count }} 个样本日，满 5 日展示误差</div>
+      </template>
+    </section>
 
     <!-- A. 持仓概览 + 操作（有持仓时显示） -->
     <section class="section glass-card holding-section">
@@ -381,6 +403,7 @@ const currentGszzl = computed(() => fundStore.getValuation(fundCode.value)?.gszz
 const delayDays = computed(() => fundStore.getValuation(fundCode.value)?.delayDays ?? 1)
 /** 确认类型中文标签（当日确认 / 次日确认），替代不直观的「T+1/T+2」 */
 const confirmTypeText = computed(() => confirmTypeLabel(getConfirmType(delayDays.value)))
+const quality = computed(() => fundStore.getValuation(fundCode.value))
 const realtimeGszzl = computed(() => fundStore.getValuation(fundCode.value)?.realtimeGszzl ?? null)
 const realtimeUpdatedAt = computed(() => fundStore.getValuation(fundCode.value)?.realtimeUpdatedAt ?? '')
 const realtimeSource = computed(() => fundStore.getValuation(fundCode.value)?.realtimeSource ?? '')
@@ -815,6 +838,8 @@ watch(fundCode, (code) => {
 </script>
 
 <style scoped>
+.estimate-quality { font-size:13px; line-height:1.8; color:var(--text-secondary); overflow-wrap:anywhere }
+.estimate-quality strong { font-size:15px; color:var(--text-primary) }
 .fund-detail-pane {
   height: 100vh;
   height: 100dvh;

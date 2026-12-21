@@ -9,9 +9,23 @@ export function queue(redis: Redis, namespace: string) {
   const jobs = key + ':jobs'
   const due = key + ':due'
   const attempts = key + ':attempts'
+  function ticket(job: Job) {
+    return createHash('sha256').update(JSON.stringify(job)).digest('hex')
+  }
+
+  async function status(account: string, id: string) {
+    const version = await redis.get(key + ':receipt:' + account + ':' + id)
+    if (version !== null) return Number(version)
+    const raw = await redis.hget(jobs, id)
+    if (raw && JSON.parse(raw).account === account) return 'pending'
+    // 任务可能在两次读取之间完成。
+    const completed = await redis.get(key + ':receipt:' + account + ':' + id)
+    return completed === null ? undefined : Number(completed)
+  }
+
   async function submit(job: Job) {
     const raw = JSON.stringify(job)
-    const id = createHash('sha256').update(raw).digest('hex')
+    const id = ticket(job)
     const done = key + ':done:' + id
     await redis.eval(`
       if redis.call('exists', KEYS[3]) == 0 then
@@ -20,7 +34,7 @@ export function queue(redis: Redis, namespace: string) {
         redis.call('zadd', KEYS[2], 'NX', ARGV[3], ARGV[1])
       end
       return 1`, 3, jobs, due, done, id, raw, Date.now())
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 3; i++) {
       await sleep(250)
       const value = await redis.get(done)
       if (value !== null) return Number(value)
@@ -37,14 +51,16 @@ export function queue(redis: Redis, namespace: string) {
     if (!claim) return false
     const [id, raw] = claim
     let version: number
+    const job: Job = JSON.parse(raw)
     try {
-      version = await save(JSON.parse(raw))
+      version = await save(job)
     } catch {
       const n = await redis.hincrby(attempts, id, 1)
       await redis.zadd(due, 'XX', Date.now() + Math.min(300000, 1000 * 2 ** Math.min(n, 9)), id)
       throw Error('Snapshot retry scheduled')
     }
     const result = await redis.multi().set(key + ':done:' + id, version, 'EX', 86400)
+      .set(key + ':receipt:' + job.account + ':' + id, version, 'EX', 86400)
       .zrem(due, id).hdel(jobs, id).hdel(attempts, id).exec()
     if (!result || result.some(([error]) => error)) throw Error('Queue acknowledgement failed')
     return true
@@ -53,5 +69,5 @@ export function queue(redis: Redis, namespace: string) {
     const [pending, retrying] = await Promise.all([redis.zcard(due), redis.hlen(attempts)])
     return { pending, retrying }
   }
-  return { submit, consume, counts }
+  return { submit, consume, counts, ticket, status }
 }

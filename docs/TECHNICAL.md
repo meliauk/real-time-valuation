@@ -1,24 +1,110 @@
-# 维护时从哪里找代码
+# 整体技术架构与维护指南
 
 [使用说明](../README.md) · [数据流](DATA_FLOW.md) · [部署](DEPLOY.md)
+
+## 整体技术架构
+
+官网展示示例。进入看板后，浏览器负责估值、持仓结算和本地保存。账号同步、独立净值和行情订阅分别配置。图中实线表示主要数据路径，虚线表示按配置启用的路径。具体启用情况以部署环境为准。
+
+```mermaid
+flowchart LR
+    subgraph Browser["浏览器"]
+        View["Vue 看板"] -->|查询| Fund["基金与行情"]
+        View -->|记账| Holding["持仓结算"]
+        View -->|账号操作| Sync["同步模块"]
+        Fund -->|净值| Holding
+        Fund -->|自选| Local[("本地存储")]
+        Holding -->|持仓| Local
+        Sync -->|读写快照| Local
+    end
+    subgraph Backend["基金服务"]
+        API["Fastify API"] -.->|排队| Queue[("Redis")]
+        API -->|直写| Save["写入任务"]
+        Queue -.->|消费| Save
+    end
+    subgraph Cloud["Supabase"]
+        Auth["认证"]
+        Data[("账号快照")]
+    end
+    Fund -->|取数| Market["行情与净值源"]
+    Fund -.->|净值与订阅| API
+    Sync -->|登录| Auth
+    Sync -->|提交与查票| API
+    Sync -->|读取| Data
+    Sync -.->|直连写入| Data
+    Save -->|版本校验| Data
+```
+
+| 组件与入口 | 职责、设计依据与数据归属 |
+| --- | --- |
+| [应用入口](../src/main.ts) · [基金启动](../src/modules/fund/fund-bootstrap.ts) | Vue 页面共享 Pinia 状态。`startFundModule` 恢复自选、持仓、计划和缓存，预热目录后刷新。收盘、实时和海外行情分开调度，避免每次切页都重建任务 |
+| [估值合并](../src/modules/fund/valuation/fund-valuation-merge.ts) · [结算](../src/modules/holding/settlement.ts) | 行情源提供报价与披露，浏览器计算展示值和持仓。估算与确认分开，逐日用 Decimal 处理金额，避免把盘中波动写成确认收益 |
+| [本地存储](../src/shared/cache/local-storage-io.ts) · [快照字段](../src/modules/sync/collect-fund-data.ts) | 游客数据留在浏览器。账号切换后重载对应分区。自动同步只取 `durable` 中的自选、持仓、计划等字段，行情缓存可重建 |
+| [同步客户端](../src/modules/sync/supabase-client.ts) · [后台接口](../server/src/app.ts) | 账号认证与快照读取直连 Supabase。写入地址由 `VITE_SYNC_API_URL` 决定，生产未设置时默认使用基金 API，开发未设置时走 `save_snapshot` |
+| [队列](../server/src/sync-queue.ts) · [消费任务](../server/src/sync-worker.ts) | 后台启用同步后验证账号。Redis 可用时排队，未启用、未就绪或提交异常时直接调用 `saveJob`。两路都通过 `apply_queued_snapshot` 写入云端，Redis 只承担任务与回执管理等临时工作 |
+| [净值服务](../server/src/data.ts) · [模型服务](../server/src/signals.ts) | 净值读库与[采集回填](../server/README.md#采集和回填)分开。可选模型源提供快照和增量，是否采用见[数据源规则](DATA_SOURCES.md) |
+
+[查看业务流程与异常出口](DATA_FLOW.md#从添加基金到看到收益) · [部署配置](DEPLOY.md#首次部署)
+
+## F007 与 F008 目标架构
+
+图中实线表示启用核验后的主路径，虚线表示可选缓存与旁路监控。现有账号同步和队列继续按上图运行。
+
+```mermaid
+flowchart LR
+    subgraph Client["浏览器"]
+        UI["看板"] -->|先读| Local["本地缓存"]
+        UI -->|后台刷新| Query["查询净值"]
+    end
+    subgraph Service["基金服务"]
+        API["Fastify"] -->|先查| Memory["进程缓存"]
+        Memory -.->|未命中| Redis[("Redis")]
+        Verify["采集与核验"] -->|异常| Review["待复核与重试"]
+        Verify -.->|结果与耗时| Monitor["统计与告警"]
+        API -.->|缓存与依赖状态| Monitor
+    end
+    subgraph DB["Supabase"]
+        Nav[("共享正式净值与更正记录")]
+        Issues[("异常记录")]
+    end
+    Primary["主源"] -->|披露| Verify
+    Other["独立源"] -->|披露| Verify
+    Review -->|保存状态| Issues
+    Review -->|复核或重试| Verify
+    Verify -->|通过后写入| Nav
+    Query -->|请求| API
+    API -->|查询版本及未命中时回源| Nav
+    API -->|返回日期与版本| Local
+    Local -->|展示| UI
+    Monitor -.->|受限访问| Admin["只读监控中心"]
+```
+
+复用 [FundData](../server/src/data.ts) 的内存、Redis 和回源逻辑。Redis 关闭或故障时跳过该层。正式结果提交后再刷新或失效各实例缓存，前端首期通过后台刷新发现新版本。盘中估算沿用行情链路。监控失败不阻断核验、读取和账号同步。详见[数据归属](DATA_SOURCES.md#f007-数据保留边界)与[异常出口](DATA_FLOW.md#f007-多来源核验与缓存)。
 
 ## 页面布局和主题
 
 官网由 `src/landing/landing.css` 独立排版。看板先加载 `src/assets/styles/main.css` 及其导入的变量、表单、弹层与动效样式，再加载 `portfolio.css` 处理看板和行情分栏。登录与注册共用 `login.vue`。外观页沿用设置模块的 `theme` 字段和根节点类名，三个值为 `dark`、`light`、`pure-white`。
 
-行情三个栏目保持挂载。手机用 `inert` 阻止隐藏栏接收焦点，桌面同时开放三栏。仅桌面栏目有外框，移动布局在栏目内部绘制工具栏和内容卡片。断点与交互验收见[设计契约](design-contract.md)。
+行情三个栏目保持挂载。手机用 `inert` 阻止隐藏栏接收焦点，桌面同时开放三栏。仅桌面栏目有外框，移动布局在栏目内部绘制工具栏和内容卡片。断点与交互验收见[界面验收清单](#界面验收清单)。
+
+## 估值调度与账号回执
+
+- [估值合并](../src/modules/fund/valuation/fund-valuation-merge.ts)使用 5 条消费通道。首条立即更新，后续按到达时间间隔约 80 毫秒合并列表重绘。遇到已删除的代码或跨日响应会跳过。整批结束才提交缓存、执行待确认计划与补日。
+- [净值快照](../src/modules/fund/services/fund-snapshot.ts)保留最多 64 份完整脚本数据，60 秒失效。最近四条净值经解析验证后另存最多 512 份摘要。北京时间 09:00 至 15:00 且数据不早于上一交易日时可复用 180 秒，否则 60 秒。详情和历史请求始终读取完整快照。
+- [模型评估](../src/modules/fund/valuation/estimate-study.ts)按基金和账号隔离记录，收益校准只读取预测日期之前的样本。[可选行情服务](../server/src/signals.ts)在单进程内合并请求、控制退避和发布增量。阈值与接入示例见[数据源文档](DATA_SOURCES.md)。
+- [队列](../server/src/sync-queue.ts)复用任务标识。完成版本与按账号区分的回执在同一 Redis 事务写入，保留 24 小时。查询仍验证当前账号，未知任务和其他账号的任务都返回 404。客户端只在版本符合预期后标记成功。
 
 ## 从页面定位到文件
 
 | 现象或需求 | 从这里开始 | 继续检查 |
 | --- | --- | --- |
 | 官网、宣传片或入口跳转 | [入口](../index.html) · [官网](../src/landing/LandingPage.vue) | 无 `#/` 时加载官网。进入应用才启动 [main.ts](../src/main.ts)。跨入口前进、后退也要测 |
-| 手机和桌面页面不对 | [路由](../src/router/index.ts) · [断点](../src/composables/use-breakpoint.ts) | 看板按视口切换 `/#/` 和 `/#/pc`。界面验收看[设计规范](design-contract.md) |
+| 手机和桌面页面不对 | [路由](../src/router/index.ts) · [断点](../src/composables/use-breakpoint.ts) | 看板按视口切换 `/#/` 和 `/#/pc`。界面验收看[设计规范](#界面验收清单) |
 | 更新弹窗 | [App.vue](../src/App.vue) · [GitHub 提交解析](../src/shared/version/github-commit.ts) | 只在 Home 和 PC 展示，4.5 秒超时，15 分钟缓存。线上构建检查另见[版本检查器](../src/shared/version/version-checker.ts) |
 | 基金列表、估值与跨日 | [启动顺序](../src/modules/fund/fund-bootstrap.ts) · [基金状态](../src/modules/fund/fund-store.ts) | 先恢复缓存，再预热目录并刷新估值。收盘、实时、海外行情各自补数据，按代码和日期合并 |
 | 本金、收益或待确认计划 | [管理页](../src/views/manage.vue) · [持仓状态](../src/modules/holding/holding-store.ts) | [逐日结算](../src/modules/holding/settlement.ts)在副本中计算。[交易日历](../src/modules/fund/valuation/cn-trading-day.ts)决定下一有效日期 |
 | 指数、股票、资讯 | [市场页面](../src/views/stock-news-hub.vue) | [指数](../src/modules/index/) · [股票](../src/modules/stock/) · [资讯](../src/modules/news/)分别维护，核对来源和时间 |
-| 截图识别、预留功能 | [图像识别](../src/modules/ai/glm-vision.ts) · [预留模块](../src/modules/reserved/) | 识别由用户触发。预留模块仅作扩展示例 |
+| 截图识别 | [识别入口](../src/composables/use-image-recognition.ts) · [图像识别](../src/modules/ai/glm-vision.ts) | 用户触发识别后核对导入结果 |
 | 页面卡顿或请求重复 | [后台任务管理](../src/shared/worker/worker-manager.ts) · [通信格式](../src/shared/worker/worker-protocol.ts) | Worker 在浏览器后台线程取数，页面负责交互，Pinia 保存共享状态。切页时检查轮询是否重复 |
 | 账号、同步或保存失败 | [数据管理](../src/views/settings/data-management.vue) · [待上传记录](../src/modules/sync/sync-outbox.ts) | [快照字段](../src/modules/sync/collect-fund-data.ts) → [请求与版本](../src/modules/sync/supabase-client.ts) → [接口](../server/src/app.ts) |
 
@@ -36,4 +122,23 @@
 
 ## 改完怎么验证
 
-运行 `npm test` 和 `npm run build`。涉及后台时再跑 `npm --prefix server test`。页面按[界面规范](design-contract.md)检查。发布前按[待办](TODO.md)区分已验证项与仍需真实环境确认的项目。
+运行 `npm test` 和 `npm run build`。涉及后台时再跑 `npm --prefix server test`。页面按[界面规范](#界面验收清单)检查。发布前按[待办](TODO.md)区分已验证项与仍需真实环境确认的项目。
+
+## 界面验收清单
+
+F007 / F008 验收时检查估算时间、正式净值所属日和待核验状态。监控页仅管理员可读，检查无数据、降级、恢复和最后刷新时间，普通账号不能直接访问明细接口。
+
+[官网](../src/landing/LandingPage.vue) · [看板样式](../src/assets/styles/portfolio.css)
+
+| 检查位置 | 要看到什么 |
+| --- | --- |
+| 官网 | 深色背景、朱红标题、明确的看板入口。截图和图表标明示例。点击才播放视频，减少动态效果偏好生效 |
+| 桌面看板 | 64px 公共导航，切页位置稳定。资产和基金列表在主栏，指数与排行在侧栏。1024–1279px 侧栏下移，1280px 起可展开列表 |
+| 手机看板 | 小于 1024px 使用移动布局。底栏不遮挡内容。登录、注册、基金详情和资讯详情隐藏底栏 |
+| 移动交互 | 底栏使用基金、行情、我的。看板标题行保留管理入口，工具栏分组放置视图、排序、复制和隐私。行情仅当前栏目可聚焦 |
+| 空状态 | 自选股票为空时可聚焦搜索框。桌面指数为空时可直接选择指数。管理页为空时可回看板添加基金 |
+| 数字与操作 | 金额右对齐，区分缺失和零。置顶有图钉，排序和复制覆盖完整列表。管理页能批量置顶和取消 |
+| 行情与详情 | 行业和 ETF 分开。标明来源、获取时间和延时，单只资金流能展开。详情核对净值日期 |
+| 设置和账号 | 桌面设置四列，手机单列。邮箱和网址能换行。同步状态能进入数据管理，排队期间不能显示已同步 |
+
+验收宽度用 320、390、430、768、900、1024、1280、1440、1920 像素。官网在 900px 及以下切单栏。分别测试亮色、暗色和纯白主题、长基金名、键盘焦点、弹窗关闭、回退和旋转。对照[功能说明](../README.md)走完添加、录入和核对同步。

@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream'
+import { signalFeed } from './signals.js'
 import { createEtfFlow } from './etf-flow.js'
 import { verifiedOwner } from './sync-auth.js'
 import { queue } from './sync-queue.js'
@@ -8,7 +10,7 @@ import rateLimit from '@fastify/rate-limit'
 import { createHash } from 'node:crypto'
 import { config, type Config } from './config.js'
 import { createProvider } from './provider.js'
-import { FundData, connectRedis } from './data.js'
+import { FundData, connectRedis, qualityRoutes } from './data.js'
 
 export function buildApp(cfg: Config = config(process.env), provider = createProvider(cfg)) {
   const app = Fastify({ ajv: { customOptions: { coerceTypes: false } }, bodyLimit: 8192, trustProxy: '127.0.0.1', logger: cfg.production })
@@ -41,6 +43,7 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
   })
   // 先安装限流插件，再在子作用域注册所有数据路由。
   app.register(async routes => {
+    qualityRoutes(routes,cfg,namespace,redis)
     if (cfg.sync) routes.post<{ Body: { expected: number; payload: Record<string, unknown> } }>('/api/v1/sync', {
       bodyLimit: 512 * 1024,
       schema: { body: { type: 'object', required: ['expected', 'payload'], properties: {
@@ -55,7 +58,7 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
       if (tasks && redis?.status === 'ready') {
         try {
           const version = await tasks.submit(job)
-          if (version === undefined) return reply.code(202).send({ pending: true })
+          if (version === undefined) return reply.code(202).send({ pending: true, ticket: tasks.ticket(job) })
           return { version }
         } catch {
           app.log.warn('Queue unavailable, using idempotent RPC')
@@ -63,6 +66,37 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
       }
       return { version: await saveJob(cfg, job) }
     })
+    if (cfg.sync) routes.get<{ Params: { ticket: string } }>('/api/v1/sync/:ticket', {
+      schema: { params: { type: 'object', required: ['ticket'], properties: {
+        ticket: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+      } } },
+    }, async (req, reply) => {
+      reply.header('Cache-Control', 'no-store')
+      const account = await verifiedOwner(cfg, req.headers.authorization)
+      if (!account) return reply.code(401).send({ error: 'AUTH_REQUIRED' })
+      if (!tasks) return reply.code(404).send({ error: 'UNKNOWN_JOB' })
+      if (redis?.status !== 'ready') return reply.code(503).send({ error: 'QUEUE_UNAVAILABLE' })
+      const version = await tasks.status(account, req.params.ticket)
+      if (version === undefined) return reply.code(404).send({ error: 'UNKNOWN_JOB' })
+      if (version === 'pending') return reply.code(202).send({ pending: true, ticket: req.params.ticket })
+      return { version }
+    })
+    if (cfg.signalUrl) {
+      const feed = signalFeed(cfg)
+      let listeners = 0
+      routes.get('/api/v1/estimates', async (_, reply) => {
+        reply.header('Cache-Control', 'no-store')
+        return { items: await feed.read() }
+      })
+      routes.get('/api/v1/estimates/stream', async (_, reply) => {
+        if (listeners >= 200) return reply.code(503).send({ error: 'BUSY' })
+        listeners++
+        let closed = false
+        reply.raw.once('close', () => { closed = true; listeners-- })
+        reply.header('Cache-Control', 'no-store').header('X-Accel-Buffering', 'no')
+        return reply.type('text/event-stream').send(Readable.from(feed.stream(() => closed)))
+      })
+    }
     const etfFlow = createEtfFlow()
     routes.get<{ Params: { code: string } }>('/api/v1/etf-flow/:code', {
       schema: { params: { type: 'object', required: ['code'], properties: {

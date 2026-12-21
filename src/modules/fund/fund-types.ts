@@ -33,6 +33,8 @@ export interface IntradayPoint {
  *     仅展示，不参与持仓金额/累计收益；美股收盘或跨日时清空。
  */
 export interface FundValuation {
+  verification?: string
+  navVersion?: number
   /** 基金代码（6位数字） */
   fundcode: string
   /** 基金名称 */
@@ -61,8 +63,10 @@ export interface FundValuation {
   delayDays?: 1 | 2
   /** F10 lsjz 确认涨跌幅 - isEstimated=true 时保留 lsjz 返回的已确认涨跌幅用于成本价回算 */
   confirmedGszzl?: number
-  /** T+2 已确认基金海外盘中实时推算涨跌幅（%）- 仅展示，不参与金额/累计收益。
-   *  由持仓股票当日实时涨跌按占比加权得出，美股收盘或跨日时清空。 */
+  // 实时和昨收分开记录有报价的持仓权重。
+  realtimeCoverage?: number
+  estimateCoverage?: number
+  study?: import('./valuation/estimate-study').Study
   realtimeGszzl?: number
   /** realtimeGszzl 的来源标签（如「美股盘中」），配合 UI 显示小标 [盘中] */
   realtimeSource?: string
@@ -244,6 +248,7 @@ export interface ManagerChange {
  * 持仓金额/累计收益统一由涨跌幅驱动实时计算，不存遗留的 holdingAmount/accumulatedProfit/lastConfirmedNav 字段。
  */
 export interface Holding {
+  verifiedBase?: { day: string; amount: number; shares: number; cost: number; lastAmount: number; version: number }
   cashDividends?: number
   feesPaid?: number
   eventProfit?: number

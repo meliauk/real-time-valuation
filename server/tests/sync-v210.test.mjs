@@ -66,7 +66,7 @@ test('模拟 Redis 领取失败后延迟重试，收到数据库版本才删除�
     assert.deepEqual(data,job)
     return 3
   }),true)
-  assert.deepEqual(calls.map(c => c[0]),['zadd','set','zrem','hdel','hdel'])
+  assert.deepEqual(calls.map(c => c[0]),['zadd','set','set','zrem','hdel','hdel'])
   assert.equal(calls[1][2],3)
 })
 
@@ -110,4 +110,22 @@ test('queue counts use metadata only', async () => {
   const {queue} = await import('../dist/sync-queue.js')
   const tasks = queue({ zcard:async()=>5, hlen:async()=>2 },'fixture')
   assert.deepEqual(await tasks.counts(),{pending:5,retrying:2})
+})
+
+test('回执按账号隔离，区分排队、冲突和成功', async () => {
+  const { queue } = await import('../dist/sync-queue.js')
+  let version = null
+  const job = { account:'owner', expected:2, payload:{ code:'000001' } }
+  const tasks = queue({
+    get: async key => key.includes(':owner:') ? version : null,
+    hget: async () => version === null ? JSON.stringify(job) : null,
+  }, 'test')
+  const id = tasks.ticket(job)
+  assert.equal(await tasks.status('other',id), undefined)
+  assert.equal(await tasks.status('owner',id), 'pending')
+  version = '0'
+  assert.equal(await tasks.status('owner',id), 0)
+  version = '3'
+  assert.equal(await tasks.status('owner',id), 3)
+  assert.equal(await tasks.status('other',id), undefined)
 })

@@ -29,7 +29,39 @@ export function config(env: NodeJS.ProcessEnv) {
   const hot = [...new Set((env.HOT_FUNDS || '').split(',').map(s => s.trim()).filter(Boolean))]
   if (hot.length > 100 || hot.some(c => !/^\d{6}$/.test(c))) throw Error('Invalid HOT_FUNDS')
   if (sync && mode !== 'supabase') throw Error('Sync requires Supabase mode')
+  const signalUrl = env.ESTIMATE_URL || ''
+  if (signalUrl) {
+    const endpoint = new URL(signalUrl)
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || !hot.length || mode !== 'supabase') {
+      throw Error('Expected HTTPS estimate feed, Supabase mode and HOT_FUNDS')
+    }
+  }
+  const codes = (value = '') => [...new Set(value.split(',').map(x => x.trim()).filter(Boolean))]
+  const checked = codes(env.NAV_CHECK_CODES)
+  const delayed = codes(env.NAV_DELAYED_CODES)
+  const admins = codes(env.QUALITY_ADMINS)
+  const secondary = env.NAV_VERIFY_URL || ''
+  const official = env.NAV_MANAGER_URL || ''
+  const webhook = env.QUALITY_WEBHOOK || ''
+  if (checked.some(c => !hot.includes(c)) || delayed.some(c => !checked.includes(c))
+    || (checked.length && mode !== 'supabase')) throw Error('Invalid NAV_CHECK_CODES')
+  for (const endpoint of [secondary, official, webhook].filter(Boolean)) {
+    const u = new URL(endpoint)
+    if (u.protocol !== 'https:' || u.username || u.password) throw Error('Expected HTTPS quality endpoint')
+  }
+  if (checked.length && env.COLLECT_ENABLED === 'true') {
+    if (!env.COLLECT_URL || !secondary) throw Error('Missing NAV sources')
+    const hosts = [env.COLLECT_URL, secondary, ...(official ? [official] : [])].map(u => new URL(u!).hostname)
+    if (new Set(hosts).size !== hosts.length) throw Error('Independent NAV origins required')
+  }
   return {
+    checked, delayed, admins, secondary, official, webhook,
+    verifyToken: env.NAV_VERIFY_TOKEN, managerToken: env.NAV_MANAGER_TOKEN,
+    dueHour: integer('NAV_DUE_HOUR', 23, 0, 23),
+    precision: integer('NAV_PRECISION', 4, 1, 12),
+    slowMs: integer('QUALITY_SLOW_MS', 3000),
+    collectConcurrency: integer('COLLECT_CONCURRENCY', 1, 1, 5),
+    signalUrl, signalToken: env.ESTIMATE_TOKEN, signalMs: integer('ESTIMATE_SECONDS', 15, 3, 300) * 1000,
     sync, production, mode, origin, url, key, hot, redis,
     port: integer('API_PORT', 3000), redisPort: integer('REDIS_PORT', 6379), redisHost,
     password: env.REDIS_PASSWORD, interval: integer('REFRESH_SECONDS', 120, 60, 86400) * 1000,

@@ -6,7 +6,8 @@ import dayjs from 'dayjs'
 import type { Holding, FundValuation } from '@/modules/fund/fund-types'
 import type { HoldingAction, PendingAction, DashboardStats } from './holding-types'
 import { fetchPingzhongTrend } from '@/modules/fund/valuation/pingzhongdata-fetch'
-import { settleRows } from './settlement'
+import { settleRows, replayVerified } from './settlement'
+import { requiresCheck, verifiedWindow } from '@/modules/fund/valuation/nav-api'
 import Decimal from 'decimal.js'
 import { HoldingActionType, PendingActionStatus } from './holding-types'
 import { ProfitStatus } from '@/config/enums'
@@ -328,6 +329,7 @@ export const useHoldingStore = defineStore('holding', () => {
     const remaining = new Decimal(holding.shares).minus(reduceShares)
     const scale = (value: number) => remaining.mul(value).div(sharesBefore).toNumber()
     holding.shares = remaining.toNumber()
+    holding.verifiedBase = undefined
     if (holding.cashDividends != null) holding.cashDividends = scale(holding.cashDividends)
     if (holding.feesPaid != null) holding.feesPaid = scale(holding.feesPaid)
     if (holding.eventProfit != null) holding.eventProfit = scale(holding.eventProfit)
@@ -347,6 +349,7 @@ export const useHoldingStore = defineStore('holding', () => {
     holding.cashDividends = holding.feesPaid = 0
     holding.eventProfit = undefined
     holding.shares = newShares
+    holding.verifiedBase = undefined
     holding.costPrice = newCostPrice
     const holdingAmt = _yesterdayAmount ?? (newShares * newCostPrice)
     const profit = _newAccumulatedProfit ?? 0
@@ -460,9 +463,18 @@ export const useHoldingStore = defineStore('holding', () => {
       let confirmedNav = 0
       let navDate = ''
       try {
-        const rows = await fetchFundNetValueRange(action.fundCode, action.scheduledDate, today)
+        const checked=requiresCheck(action.fundCode)
+        const window=checked ? await verifiedWindow(action.fundCode,action.scheduledDate,today) : null
+        if (window && (!window.latest || window.version!==v.navVersion || v.verification!=='已核验'
+          || valuationMap.get(action.fundCode)!==v)) continue
+        const rows = window ? window.rows : await fetchFundNetValueRange(action.fundCode, action.scheduledDate, today)
         // rows 升序，首个 date >= scheduledDate 即为该计划应成交的净值
         const row = rows.find(r => r.date >= action.scheduledDate && r.nav > 0 && isFundDay(action.fundCode, dayjs(r.date)))
+        if (window && row) {
+          let expected=dayjs(action.scheduledDate)
+          while (expected.isBefore(dayjs(row.date)) && !isFundDay(action.fundCode,expected)) expected=expected.add(1,'day')
+          if (expected.format('YYYY-MM-DD')!==row.date) continue
+        }
         confirmedNav = row?.nav ?? 0
         navDate = row?.date ?? ''
       } catch {
@@ -559,6 +571,7 @@ export const useHoldingStore = defineStore('holding', () => {
       const v = valuationMap.get(h.fundCode)
       if (!v || !Number.isFinite(v.dwjz) || v.dwjz <= 0 || !v.jzrq || (v.rateMissing && !fundRules[h.fundCode]?.events?.[v.jzrq]) || v.jzrq > getTodayStr()) continue
       if (v.isEstimated !== false || !isFundDay(h.fundCode, dayjs(v.jzrq))) continue
+      if (requiresCheck(h.fundCode) && (h.lastConfirmedDate || !v.navVersion || v.verification!=='已核验')) continue
       // 旧快照缺少日期时，以当前确认日为基准保留原金额，避免重复计入未知区间。
       if (!h.lastConfirmedDate) {
         const principal = h.initialAmount ?? roundMoney(h.shares * h.costPrice)
@@ -587,6 +600,28 @@ export const useHoldingStore = defineStore('holding', () => {
       const amount = h.yesterdayAmount
       if (!start || amount == null) return
       const v = valuationMap?.get(h.fundCode)
+      if (requiresCheck(h.fundCode)) {
+        if (!v || v.verification!=='已核验' || !v.navVersion || !v.jzrq || v.jzrq<start
+          || h.verifiedBase?.version===v.navVersion && start===v.jzrq) return
+        const before=[h.shares,h.costPrice,h.verifiedBase?.version]
+        const range=await verifiedWindow(h.fundCode,h.verifiedBase?.day ?? start,v.jzrq)
+        if (h.shares!==before[0] || h.costPrice!==before[1] || h.verifiedBase?.version!==before[2]) return
+        if (h.settled || h.lastConfirmedDate!==start || h.yesterdayAmount!==amount
+          || !activeHoldings.value.includes(h) || valuationMap?.get(h.fundCode)!==v) return
+        if (!range.latest || range.version!==v.navVersion) {
+          v.verification='补日待核验'
+          return
+        }
+        if (start===v.jzrq && !h.verifiedBase && !range.corrections.length) return
+        const result=replayVerified(h,range.rows,v.jzrq,range.version,range.corrections)
+        if (!result) {
+          v.verification='历史待复核'
+          return
+        }
+        Object.assign(h,result)
+        changed=true
+        return
+      }
       if (valuationMap && (!v || v.isEstimated !== false || !v.jzrq || (v.rateMissing && !fundRules[h.fundCode]?.events?.[v.jzrq]) || v.jzrq <= start)) return
       try {
         const history = await fetchPingzhongTrend(h.fundCode)

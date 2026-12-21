@@ -203,6 +203,9 @@ function executeClearData(): void {
     // 1. 先清空内存状态：删除 localStorage 键后，后台 service loop 仍可能在
     //    刷新前的 300ms 窗口内 merge 数据回内存、再被关页兜底落盘把已删键写回。
     //    故同步清掉对应内存状态，确保即使发生写入也是清空态。
+    if (checkedKeys.has('cache') || checkedKeys.has('funds')) {
+      for (const code of useFundStore().fundCodes) removeKey('estimate-study-v1:' + code)
+    }
     if (checkedKeys.has('cache')) {
       useCacheStore().clearAllCache()
       useFundStore().clearCacheDataInMemory()

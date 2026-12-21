@@ -4,7 +4,11 @@
 
 **第一次用，从下面第 1 步开始。** 想核对收益，读 [02 数据怎么来](docs/DATA_FLOW.md)。准备上线，读 [03 怎么发布](docs/DEPLOY.md)。
 
+[数据源与估值核对](docs/DATA_SOURCES.md)列出行情来源、覆盖率、估值误差、授权接口和排障方式。详情页显示的对照估算默认不计入收益。已披露净值按所属交易日核对。
+
 ## 01 先把一只基金加进来
+
+启用[双源核验](docs/DEPLOY.md#启用核验)的基金会在详情显示核验状态。看到「来源冲突」或「历史待复核」时，相关结算暂停，保留此前确认的金额。管理员登录后可在「设置」查看基金数据监控中心。
 
 1. 打开[基金看板](https://fund.v0710.top/#/)。如果先看到官网，点「进入看板」。只想试用可以不登录。需要换设备时，建议先登录再录入，游客和账号各有一份记录。
 2. 搜索基金名称或六位代码，核对名称后添加。在「我的基金」里看到这一行就成功了。只看行情到这里就够了。
@@ -63,12 +67,12 @@ npm run dev
 
 ## 维护者索引
 
-说明书第 1 版。前端 `2.1.0`，服务端 `3.0.0-alpha.1`。实际部署编号看 `version.json`。
+说明书第 1 版。前端 `2.2.0`，服务端 `3.0.0-alpha.1`。实际部署编号看 `version.json`。
 
 | 位置 | 内容 |
 | --- | --- |
 | `src/landing/`、`public/landing/` | 官网、截图和宣传视频 |
-| `src/views/`、`src/modules/`、`src/shared/` | 页面、业务计算和通用工具，见[代码入口](docs/TECHNICAL.md)与[界面规范](docs/design-contract.md) |
+| `src/views/`、`src/modules/`、`src/shared/` | 页面、业务计算和通用工具，见[代码入口](docs/TECHNICAL.md)与[界面规范](docs/TECHNICAL.md#界面验收清单) |
 | `server/`、`tests/` | 服务端、数据库脚本和前端测试 |
 | `deploy/`、`scripts/`、`.github/workflows/` | 服务器配置、检查工具和自动发布 |
-| `docs/` | [待办](docs/TODO.md) · [修改计划](docs/MODIFICATION_PLAN.md) · [使用归档](docs/USAGE/) · [更新记录](docs/CHANGELOG/) · [代码索引](docs/CODE_WIKI/) · [审计记录](docs/AUDIT/) |
+| `docs/` | [核心功能总览](docs/FEATURES/README.md) · [待办与验收](docs/TODO.md) · [本版变更](docs/CHANGELOG/CHANGELOG-v2.2.0.md) · [历史资料](docs/history/) |
