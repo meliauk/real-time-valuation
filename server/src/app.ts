@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream'
 import { signalFeed } from './signals.js'
 import { createEtfFlow } from './etf-flow.js'
+import { registerRadar } from './stock-radar.js'
 import { verifiedOwner } from './sync-auth.js'
 import { queue } from './sync-queue.js'
 import { saveJob, startWorker } from './sync-worker.js'
@@ -44,6 +45,7 @@ export function buildApp(cfg: Config = config(process.env), provider = createPro
   // 先安装限流插件，再在子作用域注册所有数据路由。
   app.register(async routes => {
     qualityRoutes(routes,cfg,namespace,redis)
+    if (cfg.radarCodes.length) registerRadar(routes, cfg)
     if (cfg.sync) routes.post<{ Body: { expected: number; payload: Record<string, unknown> } }>('/api/v1/sync', {
       bodyLimit: 512 * 1024,
       schema: { body: { type: 'object', required: ['expected', 'payload'], properties: {

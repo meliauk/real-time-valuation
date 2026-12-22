@@ -1,5 +1,7 @@
 # fund-api · 3.0.0-alpha.1
 
+F009 [公共股票扫描](../docs/DEPLOY.md#选股雷达公共扫描)默认关闭。配置后由 API 进程运行，[只读路由](src/stock-radar.ts)返回整个配置池的行情快照。无数据库迁移，不接收用户持仓。验证见[扫描测试](tests/stock-radar.test.mjs)。
+
 [回到功能说明](../README.md) · [数据怎么来](../docs/DATA_FLOW.md) · [部署发布](../docs/DEPLOY.md)
 
 后台负责读取已入库的净值和接收账号同步请求。只想打开官网、试试游客看板，可以不启动它。

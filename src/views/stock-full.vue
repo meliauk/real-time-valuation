@@ -40,6 +40,7 @@
         </div>
         <span v-if="stockStore.watchlist.length > 0" class="item-count">{{ stockStore.watchlist.length }}</span>
       </div>
+      <button class="radar-btn" @click="showRadar = true">选股雷达</button>
       <button class="btn-refresh" :class="{ spinning: refreshing }" @click="manualRefresh" :disabled="refreshing" title="刷新行情">
         <svg class="refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="23 4 23 10 17 10" />
@@ -50,6 +51,8 @@
       </button>
     </header>
 
+    <StockRadar v-if="showRadar" @close="showRadar = false" />
+    <small v-if="radar.failed" role="alert">本机保存失败，本次变更仅当前页面可见</small>
     <!-- 内容滚动区 -->
     <div class="market-body" ref="marketBodyRef">
 
@@ -92,6 +95,9 @@
           <div class="card-main">
             <div class="card-row">
               <span class="s-name">{{ item.name }}</span>
+              <button v-if="eligible(item)" class="radar-btn" :aria-pressed="radar.owns(item.code)" @click.stop="radar.toggle(item)">
+                {{ radar.owns(item.code) ? '已持有' : '标记持仓' }}
+              </button>
               <button class="btn-remove" @click.stop="stockStore.removeFromWatchlist(item.code)" title="移除自选">×</button>
             </div>
             <div class="card-row">
@@ -169,7 +175,9 @@
 //   遍历 watchlist，映射 quoteMap.get(code)，组合成行数据，按涨跌排序。
 defineOptions({ name: 'StockFull' })
 
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, onDeactivated, nextTick, defineAsyncComponent } from 'vue'
+import { eligible } from '@/modules/stock/radar-rules'
+import { useRadar } from '@/modules/stock/radar-state'
 import { useStockStore } from '@/modules/stock/stock-store'
 import { useIndexStore } from '@/modules/index/index-store'
 import { useSettingsStore } from '@/modules/settings/settings-store'
@@ -178,6 +186,10 @@ import type { StockSearchItem, StockQuote } from '@/modules/stock/stock-types'
 import { formatTurnover } from '@/shared/utils/money-format'
 
 const stockStore = useStockStore()
+const radar = useRadar()
+const showRadar = ref(false)
+onDeactivated(() => { showRadar.value = false })
+const StockRadar = defineAsyncComponent(() => import('./stock-radar.vue'))
 const indexStore = useIndexStore()
 const settingsStore = useSettingsStore()
 
@@ -519,6 +531,17 @@ function fmtTurnover(v: number | undefined): string {
 </script>
 
 <style scoped>
+.radar-btn {
+  flex: none;
+  background: var(--color-primary-glow);
+  color: var(--color-primary-light);
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  padding: 5px 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.radar-btn[aria-pressed=true] { border-color: currentColor; }
 .stock-full-page {
   display: flex;
   flex-direction: column;

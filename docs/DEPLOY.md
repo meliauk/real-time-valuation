@@ -1,5 +1,11 @@
 # 03 怎么把网页发布出去
 
+## 选股雷达公共扫描
+
+1. 默认不配置。浏览器仍可直接查询行情。先确认数据获取、缓存和公开转发授权，勿把私人持仓填入公共池。独立部署服务端时在 server 目录执行 `npm ci` 和 `npm run build`。
+2. 服务端设置 `STOCK_RADAR_CODES=600000,000001`（示例，去重后最多 50 只），可设 `STOCK_RADAR_SECONDS=120`（60 到 300 秒）。重启 API 后检查 `GET /api/v1/stock-radar`。首次采集前可为空，检查示例股票的 fetched 毫秒时间戳、bars 交易日和盘中 move，限每分钟 12 次。每个进程独立采集，避免多实例重复请求。
+3. 前端构建时设置 `VITE_STOCK_RADAR_URL=https://api.example.com`，确保服务端跨域来源匹配。打开雷达验证匹配代码可复用，未配置或缓存失效时走直连。回退时去掉前端变量重建，清空服务端股票池并重启，接口应返回 404。内存缓存随进程退出释放。
+
 ## 启用核验
 
 1. 既有 Supabase 已执行 fund-nav.sql、nav-ingestion.sql 时，只需先备份，再在 SQL 编辑器执行 [nav-quality.sql](../server/sql/nav-quality.sql)。新表和函数仅服务端使用，账号同步表不变。[事务测试](../server/tests/nav-quality.sql)仅在隔离库运行。

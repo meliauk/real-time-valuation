@@ -38,6 +38,10 @@ export function config(env: NodeJS.ProcessEnv) {
   }
   const codes = (value = '') => [...new Set(value.split(',').map(x => x.trim()).filter(Boolean))]
   const checked = codes(env.NAV_CHECK_CODES)
+  const radarCodes = codes(env.STOCK_RADAR_CODES)
+  if (radarCodes.length > 50 || radarCodes.some(c => !/^(60[0135]|68[89]|00[0123]|30[01]|92\d|[48]\d\d)\d{3}$/.test(c))) {
+    throw Error('Invalid STOCK_RADAR_CODES')
+  }
   const privateCodes = codes(env.PRIVATE_NAV_CODES)
   if (privateCodes.length && (mode!=='supabase' || checked.length || env.COLLECT_ENABLED==='true'
     || privateCodes.length>20 || privateCodes.some(c=>!/^\d{6}$/.test(c)))) throw Error('Invalid private comparison configuration')
@@ -58,6 +62,7 @@ export function config(env: NodeJS.ProcessEnv) {
     if (new Set(hosts).size !== hosts.length) throw Error('Independent NAV origins required')
   }
   return {
+    radarCodes, radarMs: integer('STOCK_RADAR_SECONDS', 120, 60, 300) * 1000,
     privateCodes,
     privateMs: integer('PRIVATE_NAV_SECONDS',1800,900,86400)*1000,
     closedDays: codes(env.PRIVATE_NAV_CLOSED),

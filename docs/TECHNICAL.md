@@ -10,6 +10,8 @@
 flowchart LR
     subgraph Browser["浏览器"]
         View["Vue 看板"] -->|查询| Fund["基金与行情"]
+        View -->|股票页| Radar["选股雷达"]
+        Radar -->|行业、持仓标记、已读事件| Local
         View -->|记账| Holding["持仓结算"]
         View -->|账号操作| Sync["同步模块"]
         Fund -->|净值| Holding
@@ -19,6 +21,7 @@ flowchart LR
     end
     subgraph Backend["基金服务"]
         API["Fastify API"] -.->|排队| Queue[("Redis")]
+        API -.->|只读快照| Scanner["公共股票池与进程缓存"]
         API -->|直写| Save["写入任务"]
         Queue -.->|消费| Save
     end
@@ -27,6 +30,10 @@ flowchart LR
         Data[("账号快照")]
     end
     Fund -->|取数| Market["行情与净值源"]
+    Radar -->|东财行业与日线、腾讯日线与报价、新浪日线| Market
+    Radar -->|断源检索| Catalog["内置行业与代表股代码"]
+    Radar -.->|可选 GET| API
+    Scanner -.->|定时取行情| Market
     Fund -.->|净值与订阅| API
     Sync -->|登录| Auth
     Sync -->|提交与查票| API
@@ -37,6 +44,7 @@ flowchart LR
 
 | 组件与入口 | 职责、设计依据与数据归属 |
 | --- | --- |
+| [选股雷达](../src/views/stock-radar.vue) · [后台扫描](../server/src/stock-radar.ts) | 浏览器用 Pinia 隔离持仓和已读事件，按需加载 ECharts。公共池每进程两路并发，保留最近 510 条日线，跨收盘比对重叠区首日，复权变化时重取。前端按本机股票池评分，避免上传个人持仓。见[详细流程](DATA_FLOW.md#f009-选股与预警) |
 | [应用入口](../src/main.ts) · [基金启动](../src/modules/fund/fund-bootstrap.ts) | Vue 页面共享 Pinia 状态。`startFundModule` 恢复自选、持仓、计划和缓存，预热目录后刷新。收盘、实时和海外行情分开调度，避免每次切页都重建任务 |
 | [估值合并](../src/modules/fund/valuation/fund-valuation-merge.ts) · [结算](../src/modules/holding/settlement.ts) | 行情源提供报价与披露，浏览器计算展示值和持仓。估算与确认分开，逐日用 Decimal 处理金额，避免把盘中波动写成确认收益 |
 | [本地存储](../src/shared/cache/local-storage-io.ts) · [快照字段](../src/modules/sync/collect-fund-data.ts) | 游客数据留在浏览器。账号切换后重载对应分区。自动同步只取 `durable` 中的自选、持仓、计划等字段，行情缓存可重建 |
@@ -125,6 +133,14 @@ flowchart LR
 运行 `npm test` 和 `npm run build`。涉及后台时再跑 `npm --prefix server test`。页面按[界面规范](#界面验收清单)检查。发布前按[待办](TODO.md)区分已验证项与仍需真实环境确认的项目。
 
 ## 界面验收清单
+
+- F009 打开可评分个股，在日 K 和周 K 之间往返。核对周期、最后日期、均线、MACD 及交叉标记同步切换，日收盘价与周收盘价分开标明。评分依据固定，缺数据和未满足分列。仅行情不画交叉标记。
+
+- F009 分别只保留腾讯备用日线、新浪普通日线或腾讯报价。单只短历史股票应自动展开详情，显示来源、日期、价格或报价时间，匹配分留空且不提醒。
+
+- F009 屏蔽东财后验证本地行业检索、中文股票名称和六位代码查询。检查代表股范围、数据来源、未命中股票和缺数原因，窄屏检查列表宽度及四象限顺序。
+
+- F009 在桌面和手机进入「行情 → 股票 → 选股雷达」，检查键盘关闭、切换热力指标、选择及清空行业、分类滚动、K 线交叉标记、加入自选、持仓解除和预警已读。缺源时仍能返回，文字和按钮不横向溢出。
 
 F001 手机表格在 768 像素以下使用 480 像素最小表宽。列表可用宽度不足时，在基金行上横滑至「昨日净值」，检查名称列固定、最后一列完整、工具栏及页面不横移。上下滑动长列表时表头固定，点击和长按仍可用。卡片和桌面布局独立验收。
 

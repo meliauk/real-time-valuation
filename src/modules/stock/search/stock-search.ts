@@ -9,7 +9,8 @@
 
 import type { StockSearchItem } from '../stock-types'
 import { API_URLS } from '@/config/constants'
-import { jsonpRequest, genCallbackName } from '@/shared/net/jsonp-main'
+import { jsonpRequest, genCallbackName, loadScriptVar } from '@/shared/net/jsonp-main'
+import { localStocks } from '../radar-catalog'
 
 /** 东财市场代码 → 中文标签（仅 UI 展示用；缺失时 market 为空但仍返回，emCode 照存不丢） */
 const EM_MARKET_LABEL: Record<string, string> = {
@@ -28,14 +29,14 @@ interface EmSuggestResponse {
 
 /** 搜索股票（关键词），透传东财 suggest，去重最多 15 条。
  *  不过滤品类：东财返回的股票/ETF/基金均可搜到，市场归属以 MktNum 为准。 */
-export async function searchStocks(keyword: string): Promise<StockSearchItem[]> {
+async function eastmoneySearch(keyword: string): Promise<StockSearchItem[]> {
   const q = keyword.trim()
   if (!q) return []
 
   try {
     const cb = genCallbackName('search')
     const url = `${API_URLS.STOCK_SEARCH}?input=${encodeURIComponent(q)}&type=14&token=D43BF722C8E33BDC906FB84D85E326E8&count=15&cb=${cb}`
-    const data = await jsonpRequest<EmSuggestResponse>(url, cb, 6000)
+    const data = await jsonpRequest<EmSuggestResponse>(url, cb, 2400)
 
     if (!data?.QuotationCodeTable?.Data) return []
 
@@ -56,4 +57,33 @@ export async function searchStocks(keyword: string): Promise<StockSearchItem[]> 
   } catch {
     return []
   }
+}
+
+// 腾讯固定写入 v_hint，串行读取以免快速输入串号。
+let queue = Promise.resolve()
+function tencentSearch(q: string) {
+  const task = queue.then(async () => {
+    const url = 'https://smartbox.gtimg.cn/s3/?t=all&q=' + encodeURIComponent(q)
+    const raw = await loadScriptVar<string>(url, 'v_hint', 2200)
+    if (typeof raw !== 'string') return []
+    return raw.split('^').flatMap(row => {
+      const [exchange,code,name,,kind] = row.split('~')
+      if (!['sh','sz','bj'].includes(exchange) || !/^\d{6}$/.test(code) || !name || kind !== 'GP-A') return []
+      return [{ code, name, market:exchange==='sh'?'沪':exchange==='bj'?'北':'深', rawMarket:exchange==='sh'?'1':'0' }]
+    })
+  })
+  queue = task.then(() => {}, () => {})
+  return task
+}
+
+export async function searchStocks(keyword: string): Promise<StockSearchItem[]> {
+  const q = keyword.trim()
+  if (!q) return []
+  const primary = await eastmoneySearch(q)
+  if (primary.length) return primary
+  const fallback = await tencentSearch(q).catch(() => [])
+  if (fallback.length) return fallback.slice(0,15)
+  return localStocks(q).slice(0,15).map(s => ({
+    ...s, market:s.code.startsWith('6')?'沪':'深', rawMarket:s.code.startsWith('6')?'1':'0',
+  }))
 }

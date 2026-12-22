@@ -6,6 +6,36 @@
 
 系统边界见[整体技术架构](TECHNICAL.md#整体技术架构)，来源、字段和失效规则见[数据源与估值核对](DATA_SOURCES.md)。以下流程依据当前代码和本地测试整理，真实行情与双设备联调见[待办与验收](TODO.md)。
 
+## F009 选股与预警
+
+```mermaid
+flowchart TD
+    Open["打开雷达或重新扫描"] --> Online{"行业目录与成分可用？"}
+    Online -->|是| Pool["行业成分、搜索个股、自选和持仓去重"]
+    Online -->|否| Samples["标明代表股范围，保留原选择"] --> Pool
+    Search["按股票名称或代码查询"] --> Pool
+    Pool --> Cache{"公共池收盘数据有效？"}
+    Cache -->|是| Check{"完整前复权日线且够 40 周？"}
+    Cache -->|否| Direct["尝试腾讯主备、东财，必要时取新浪普通日线"]
+    Direct --> Check
+    Check -->|是| Calc["聚合已收盘周 K，计算日周线 MACD、量价与评分"]
+    Calc --> Detail["日周 K 和 MACD 副图共用计算序列"]
+    Detail --> Evidence["切换周期只更换图表，九项评分保留实测值与规则"]
+    Check -->|否| Partial{"有通过校验的当期日线？"}
+    Partial -->|有| Chart["仅显示价格和日 K，不评分"]
+    Partial -->|无| Quote{"腾讯独立报价代码、时间和价格有效？"}
+    Quote -->|是| Price["仅显示带时间的报价"]
+    Quote -->|否| Fail["显示失败原因，继续下一只"]
+    Calc --> Risk{"已持有且确认死叉？"}
+    Risk -->|是| Alert["风险优先，按代码、周期和日期核对本机已读记录"]
+    Alert -->|未读| Notice["显示复核提醒"] -->|标为已读| Save["写入本机账号分区"]
+    Alert -->|已读| Show["显示分类和评分明细"]
+    Risk -->|否| Show
+    Save --> Show
+```
+
+[scan](../src/views/stock-radar.vue) 切换范围或关闭时使旧任务失效。[analyze](../src/modules/stock/radar-rules.ts) 只用完整周期，周中不会用当天价格确认周线。[useRadar](../src/modules/stock/radar-state.ts) 经本地存储封装保存 stock-radar-v1，保留最近 1000 条已读键。移除自选仍扫描持仓。无信号可在全部有效股票查看，分钟缺失不阻断日线。验证见[前端](../tests/stock-radar.test.ts)和[服务端](../server/tests/stock-radar.test.mjs)。
+
 ## 从添加基金到看到收益
 
 看板有两条并行路径。行情更新驱动估值与结算，用户修改记录后按账号决定是否同步。查看行情无需先录入持仓。
