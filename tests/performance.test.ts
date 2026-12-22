@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
 import { loadFundSnapshot } from '@/modules/fund/services/fund-snapshot'
 import { fetchPingzhongNavData } from '@/modules/fund/valuation/pingzhongdata-fetch'
 import { fetchIntradayEstimate } from '@/modules/fund/intraday/intraday-estimate-fetch'
@@ -30,6 +32,35 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+const entry = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+const bootScripts = Array.from(entry.matchAll(/<script>([\s\S]*?)<\/script>/g), m => m[1])
+
+it.each(['light', 'dark', 'pure-white', null])('启动页沿用主题 %s，慢加载时才提供重试', theme => {
+  const classes = new Set<string>()
+  const tip = { textContent: '' }
+  const retry = { hidden: true }
+  const elements = { 'vue-fallback': {}, 'boot-tip': tip, 'boot-retry': retry }
+  const replace = vi.fn()
+  const context = {
+    window: { setTimeout, addEventListener: vi.fn(), __jgbBootRetry: undefined as undefined | (() => void) },
+    document: {
+      documentElement: { classList: classes },
+      getElementById: (id: keyof typeof elements) => elements[id],
+    },
+    localStorage: { getItem: () => theme ? JSON.stringify({ theme }) : null },
+    location: { href: 'https://example.test/#/market', replace }, URL, Date,
+  }
+  for (const script of bootScripts) runInNewContext(script, context)
+  expect(classes.has(theme ?? 'light')).toBe(true)
+  vi.advanceTimersByTime(7999)
+  expect(retry.hidden).toBe(true)
+  vi.advanceTimersByTime(1)
+  expect(retry.hidden).toBe(false)
+  expect(tip.textContent).toContain('重试')
+  context.window.__jgbBootRetry!()
+  expect(replace).toHaveBeenCalledWith(`https://example.test/?v=${Date.now()}#/market`)
 })
 
 it('净值与详情并发只下载一次，其他基金字段独立', async () => {

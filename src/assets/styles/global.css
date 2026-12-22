@@ -48,8 +48,8 @@
   }
 
   ::selection {
-    background: var(--color-primary-glow);
-    color: var(--text-primary);
+    background-color: #1749b5;
+    color: #fff;
   }
 
   a {
