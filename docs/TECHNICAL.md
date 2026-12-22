@@ -63,6 +63,7 @@ flowchart LR
     subgraph Client["浏览器"]
         UI["看板"] -->|先读| Local["本地缓存"]
         UI -->|后台刷新| Query["查询净值"]
+        Local -->|本机有效持仓代码| Panel["管理员监控页"]
     end
     subgraph Service["基金服务"]
         API["Fastify"] -->|先查| Memory["进程缓存"]
@@ -74,6 +75,7 @@ flowchart LR
     subgraph DB["Supabase"]
         Nav[("共享正式净值与更正记录")]
         Issues[("异常记录")]
+        Private[("私有比对样本")]
     end
     Primary["主源"] -->|披露| Verify
     Other["独立源"] -->|披露| Verify
@@ -82,6 +84,8 @@ flowchart LR
     Verify -->|通过后写入| Nav
     Query -->|请求| API
     API -->|查询版本及未命中时回源| Nav
+    API -.->|管理员鉴权后读取| Private
+    API -.->|今日状态与全清单| Panel
     API -->|返回日期与版本| Local
     Local -->|展示| UI
     Monitor -.->|受限访问| Admin["只读监控中心"]
@@ -133,6 +137,8 @@ flowchart LR
 运行 `npm test` 和 `npm run build`。涉及后台时再跑 `npm --prefix server test`。页面按[界面规范](#界面验收清单)检查。发布前按[待办](TODO.md)区分已验证项与仍需真实环境确认的项目。
 
 ## 界面验收清单
+
+- F008 用两只本机持仓、四只私有核验基金，在截止前检查 2/2 和 4/4。检查未覆盖、休市、旧样本、失败保留上次结果、403 隐藏及手机宽度。持仓匹配只读本机 Pinia 状态，监控请求不传持仓。
 
 - F009 打开可评分个股，在日 K 和周 K 之间往返。核对周期、最后日期、均线、MACD 及交叉标记同步切换，日收盘价与周收盘价分开标明。评分依据固定，缺数据和未满足分列。仅行情不画交叉标记。
 

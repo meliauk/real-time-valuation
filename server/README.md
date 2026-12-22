@@ -1,5 +1,7 @@
 # fund-api · 3.0.0-alpha.1
 
+管理员接口 `GET /api/v1/admin/quality` 在私有模式按 `PRIVATE_NAV_CODES` 统计当日进度，使用 `PRIVATE_NAV_CLOSED` 补充休市日期。`NAV_DUE_HOUR` 默认北京时间 23 时，只影响延迟判定。保留原汇总字段并返回 today、sampleCount 及每只基金的 expected、todayState、due、late。升级 API 后重启生效，无需数据库迁移。正式核验 RPC 与告警保持原口径。见[监控口径](../docs/DATA_FLOW.md#f008-数据质量监控)。
+
 F009 [公共股票扫描](../docs/DEPLOY.md#选股雷达公共扫描)默认关闭。配置后由 API 进程运行，[只读路由](src/stock-radar.ts)返回整个配置池的行情快照。无数据库迁移，不接收用户持仓。验证见[扫描测试](tests/stock-radar.test.mjs)。
 
 [回到功能说明](../README.md) · [数据怎么来](../docs/DATA_FLOW.md) · [部署发布](../docs/DEPLOY.md)

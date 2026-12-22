@@ -130,25 +130,42 @@ type PrivateSample={code:string;sampled_at:string;sample:{rows:PrivateRow[];prim
 export async function privateReport(cfg:Config) {
   const start=Date.now()
   const samples:PrivateSample[]=await db(cfg,'nav_private_samples?select=code,sample,sampled_at&code=in.('+cfg.privateCodes.join(',')+')')
-  const today=new Date(start+28800000).toISOString().slice(0,10)
+  const now=Date.now()
+  return summarizePrivate(cfg,samples,now,now-start)
+}
+
+export function summarizePrivate(cfg:Config,samples:PrivateSample[],start:number,dbMs:number|null=null) {
+  const local=new Date(start+28800000)
+  const today=local.toISOString().slice(0,10)
+  const tradingDay=![0,6].includes(local.getUTCDay()) && !cfg.closedDays.includes(today)
+  const fresh=samples.filter(s=>start-Date.parse(s.sampled_at)<cfg.privateMs*3)
   const services=['primary','secondary'].map(key=>{
-    const entries=samples.filter(s=>start-Date.parse(s.sampled_at)<cfg.privateMs*3)
-      .map(s=>key==='primary'?s.sample.primary:s.sample.secondary)
+    const entries=fresh.map(s=>key==='primary'?s.sample.primary:s.sample.secondary)
     return {name:key,ok:entries.length ? entries.every(x=>x.ok) && entries.length===cfg.privateCodes.length : null,
       ms:entries.length ? Math.round(entries.reduce((n,x)=>n+x.ms,0)/entries.length) : null}
   })
-  services.push({name:'Supabase',ok:true,ms:Date.now()-start})
+  services.push({name:'Supabase',ok:true,ms:dbMs})
   const rows=samples.flatMap(s=>s.sample.rows.map(r=>({...r,code:s.code,changed_at:s.sampled_at,
     state:r.state==='waiting' && Date.parse(r.due)<=start?'missing':r.state})))
-  const due=rows.filter(x=>x.day===today && Date.parse(x.due)<=start)
   const issues=rows.filter(r=>!['matched','waiting'].includes(r.state)).sort((a,b)=>b.day.localeCompare(a.day))
   const comparisons=cfg.privateCodes.map(code=>{
     const sample=samples.find(s=>s.code===code)
-    const latest=rows.filter(r=>r.code===code && r.state!=='waiting').at(-1)
-    return {code,day:latest?.day,state:!sample || start-Date.parse(sample.sampled_at)>=cfg.privateMs*3
-      ? 'stale' : latest?.state ?? 'waiting',evidence:latest?.evidence,sampledAt:sample?.sampled_at}
+    const history=rows.filter(r=>r.code===code).sort((a,b)=>b.day.localeCompare(a.day))
+    const latest=history[0]
+    const current=history.find(r=>r.day===today)
+    const stale=!sample || !fresh.includes(sample)
+    // 截止时间只影响延迟判定，提前完成的核验当天即入统计。
+    const expected=tradingDay || !!current
+    const todayState=!expected ? 'closed' : !sample ? 'unsampled' : stale ? 'stale' : current?.state ?? 'unsampled'
+    const due=current?.due ?? deadline(today,false,cfg.dueHour)
+    const late=expected && todayState!=='matched' && Date.parse(due)<=start
+    return {code,day:latest?.day,state:stale ? 'stale' : latest?.state ?? todayState,
+      evidence:latest?.evidence,sampledAt:sample?.sampled_at,todayState,expected,late,due}
   })
-  return {total:cfg.privateCodes.length,expected:due.length,updated:due.filter(r=>r.state==='matched').length,
-    conflicts:issues.filter(x=>x.state==='conflict').length,delayed:issues.filter(x=>Date.parse(x.due)<=start).length,
-    issues,services,comparisons,failures:samples.reduce((n,s)=>n+Number(!s.sample.primary.ok)+Number(!s.sample.secondary.ok),0)}
+  return {today,total:comparisons.length,expected:comparisons.filter(c=>c.expected).length,
+    updated:comparisons.filter(c=>c.todayState==='matched').length,
+    conflicts:comparisons.filter(c=>c.todayState==='conflict').length,delayed:comparisons.filter(c=>c.late).length,
+    waiting:comparisons.filter(c=>c.todayState==='waiting').length,
+    issues,services,comparisons,sampleCount:fresh.length,
+    failures:fresh.reduce((n,s)=>n+Number(!s.sample.primary.ok)+Number(!s.sample.secondary.ok),0)}
 }

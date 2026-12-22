@@ -7,7 +7,45 @@ import { buildApp } from '../dist/app.js'
 import { qualityRoutes } from '../dist/data.js'
 import Fastify from 'fastify'
 import { parseSina, parseEast } from '../dist/public-nav.js'
-import { collectPrivate, privateReport } from '../dist/quality.js'
+import { collectPrivate, privateReport, summarizePrivate } from '../dist/quality.js'
+
+const today='2026-12-21'
+const before=Date.parse(today+'T17:58:48+08:00')
+const privateConfig=config({DATA_MODE:'supabase',SUPABASE_URL:'https://db.test',SUPABASE_KEY:'sb_secret_test',
+  PRIVATE_NAV_CODES:'019633,025422,000001,110022'})
+function sampleFor(code,state='matched',date=today,at=before) {
+  return {code,sampled_at:new Date(at).toISOString(),sample:{
+    primary:{ok:state!=='failed',ms:100},secondary:{ok:true,ms:30},
+    rows:[{day:date,state,due:deadline(date,false,23),evidence:{}}]}}
+}
+
+test('私有核验在截止前立即计入四只已匹配基金，重复当日记录只算一次',()=>{
+  const data=privateConfig.privateCodes.map(c=>sampleFor(c))
+  data[0].sample.rows.push({...data[0].sample.rows[0]})
+  const r=summarizePrivate(privateConfig,data,before)
+  assert.deepEqual([r.today,r.total,r.expected,r.updated,r.delayed,r.failures],[today,4,4,4,0,0])
+})
+test('私有清单按当日记录统计，过去的冲突不计入今天，截止点才报延迟',()=>{
+  const at=Date.parse(today+'T23:00:00+08:00')
+  const data=privateConfig.privateCodes.map((c,i)=>sampleFor(c,['matched','waiting','conflict','failed'][i],today,at-60000))
+  data[1].sample.rows.push({day:'2026-12-18',state:'conflict',due:deadline('2026-12-18',false,23),evidence:{}})
+  const r=summarizePrivate(privateConfig,data,at-1)
+  assert.deepEqual([r.updated,r.waiting,r.delayed,r.conflicts,r.failures,r.issues.length],[1,1,0,1,1,3])
+  assert.equal(r.comparisons[1].state,'waiting')
+  const after=summarizePrivate(privateConfig,data,at)
+  assert.deepEqual([after.updated,after.waiting,after.delayed,after.comparisons[1].state],[1,0,3,'missing'])
+})
+test('缺样本不缩小清单，过期和昨日记录不能充当今日完成，休市无计划',()=>{
+  const rows=[sampleFor('019633','matched',today,before-3*cfg.privateMs),sampleFor('025422','matched','2026-12-18')]
+  const r=summarizePrivate(privateConfig,rows,before)
+  assert.deepEqual([r.expected,r.updated,r.sampleCount],[4,0,1])
+  assert.deepEqual(r.comparisons.map(c=>c.todayState),['stale','unsampled','unsampled','unsampled'])
+  const closed=summarizePrivate({...privateConfig,closedDays:[today]},[],before)
+  assert.deepEqual([closed.expected,closed.updated,closed.sampleCount],[0,0,0])
+  const sunday=summarizePrivate(privateConfig,[],Date.parse('2026-12-20T15:59:59Z'))
+  assert.equal(sunday.expected,0)
+  assert.equal(summarizePrivate(privateConfig,[],Date.parse('2026-12-20T16:00:00Z')).expected,4)
+})
 
 const code='000001', day='2025-01-02', id='11111111-1111-1111-1111-111111111111'
 const cfg=config({DATA_MODE:'supabase',SUPABASE_URL:'https://db.test',SUPABASE_KEY:'sb_secret_test',
