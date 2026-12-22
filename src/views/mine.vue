@@ -1,47 +1,40 @@
 <template>
-  <!-- 我的页 - 用户中心入口：随机用户卡 + 栏目入口列表 -->
   <div class="mine-page" :class="{ 'desk-page': isDesktop }">
     <DeskHeader v-if="isDesktop" />
-    <h1 v-if="isDesktop">个人中心</h1>
     <!-- 可滚动主体 -->
     <div class="mine-body">
-      <!-- 用户卡：登录入口（未登录点此登录，已登录显示云端用户名并支持退出） -->
-      <section class="user-card glass-card clickable" @click="goLogin">
-        <div class="avatar" :style="{ background: avatarColor }">
-          <span class="avatar-initial">{{ avatarInitial }}</span>
-        </div>
+      <section class="account-banner" aria-label="个人中心">
+        <svg class="portfolio-wave" viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true">
+          <path v-for="i in 38" :key="i" :d="`M0 ${115+i*2} C185 ${140-i*4} 230 ${-30+i*6} 364 ${70+i*1.6} S514 ${45-i*3} 620 ${-12+i*4}`" />
+        </svg>
+        <div class="avatar" aria-hidden="true">{{ avatarInitial }}</div>
         <div class="user-info">
-          <span class="user-name">{{ displayName }}</span>
-          <span class="user-hint">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-              <polyline points="10 17 15 12 10 7" />
-              <line x1="15" y1="12" x2="3" y2="12" />
-            </svg>
-            {{ isLoggedIn ? '已登录 · 云端同步' : '点击登录' }}
-          </span>
+          <h1 class="user-name">{{ displayName }}</h1>
+          <p class="user-hint">
+            <span class="status-dot" :class="{ online: isLoggedIn }"></span>
+            {{ isLoggedIn ? '已登录 · 云端同步' : '游客模式 · 数据保存在本机' }}
+          </p>
         </div>
-        <button v-if="isLoggedIn" class="logout-btn" @click.stop="handleLogout" title="退出登录">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-            <polyline points="16 17 21 12 16 7" />
-            <line x1="21" y1="12" x2="9" y2="12" />
+        <button v-if="isLoggedIn" class="account-action" type="button" @click="handleLogout">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>
           </svg>
+          退出登录
         </button>
+        <button v-else type="button" class="account-action login" @click="goLogin">登录 / 注册</button>
       </section>
 
-      <!-- 栏目入口列表 -->
-      <section class="entry-list glass-card">
+      <nav class="entry-list" aria-label="个人中心功能">
         <button class="entry-item" @click="go('/settings')">
-          <span class="entry-icon" style="color: var(--color-primary-light)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <span class="entry-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
           </span>
           <span class="entry-text">
             <span class="entry-label">设置</span>
-            <span class="entry-desc">外观、刷新策略、动画与隐私</span>
+            <span class="entry-desc">外观、自动刷新与隐私</span>
           </span>
           <svg class="entry-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="9 18 15 12 9 6" />
@@ -49,14 +42,15 @@
         </button>
 
         <button class="entry-item" @click="go('/settings/data')">
-          <span class="entry-icon" style="color: var(--color-rise)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 6h18M3 12h18M3 18h18" />
+          <span class="entry-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <ellipse cx="12" cy="5" rx="8" ry="3" />
+              <path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0" />
             </svg>
           </span>
           <span class="entry-text">
             <span class="entry-label">数据管理</span>
-            <span class="entry-desc">清除自选、持仓、缓存等本地数据</span>
+            <span class="entry-desc">管理本机自选、持仓与缓存</span>
           </span>
           <svg class="entry-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="9 18 15 12 9 6" />
@@ -64,8 +58,8 @@
         </button>
 
         <button class="entry-item" @click="go('/charity')">
-          <span class="entry-icon" style="color: var(--color-rise)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <span class="entry-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
             </svg>
           </span>
@@ -79,8 +73,8 @@
         </button>
 
         <button class="entry-item" @click="go('/settings/about')">
-          <span class="entry-icon" style="color: var(--text-muted)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <span class="entry-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10" />
               <line x1="12" y1="16" x2="12" y2="12" />
               <line x1="12" y1="8" x2="12.01" y2="8" />
@@ -94,7 +88,7 @@
             <polyline points="9 18 15 12 9 6" />
           </svg>
         </button>
-      </section>
+      </nav>
     </div>
   </div>
 </template>
@@ -127,8 +121,6 @@ const isLoggedIn = computed(() => !!authStore.currentUserName)
 const displayName = computed(() => authStore.currentUserName ?? user.value.nickname)
 /** 头像首字 */
 const avatarInitial = computed(() => displayName.value.charAt(0).toUpperCase())
-/** 头像色块：已登录用主题色，未登录用随机色 */
-const avatarColor = computed(() => isLoggedIn.value ? 'var(--color-primary)' : user.value.color)
 
 function go(path: string): void {
   router.push(path)
@@ -167,150 +159,115 @@ async function handleLogout() {
   padding-bottom: 80px;
 }
 
-/* 随机用户卡（登录入口：点击跳登录） */
-.user-card {
+.account-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   align-items: center;
-  gap: var(--spacing-md);
-  padding: var(--spacing-md) var(--spacing-lg);
-  transition: background var(--transition-fast);
-  cursor: pointer;
+  gap: 20px;
+  padding: 36px 32px;
+  border-radius: 16px;
+  background: var(--dash-strip-bg);
+  box-shadow: 0 7px 18px #1a4dac18;
+  color: white;
 }
-.user-card.clickable:hover {
-  background: var(--bg-card-hover);
-}
+.account-banner .portfolio-wave { top: 0; height: 100%; pointer-events: none }
 .avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 52px;
-  height: 52px;
-  border-radius: var(--radius-full);
-  flex-shrink: 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
-}
-.avatar-initial {
-  font-size: var(--font-xl);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: #eaf2ff;
+  color: #184394;
+  box-shadow: 0 0 0 4px #ffffff30;
+  font-size: 30px;
   font-weight: 700;
-  color: #fff;
 }
-.user-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  flex: 1;
-}
+.user-info { flex: 1 1 0; min-width: 0 }
 .user-name {
-  font-size: var(--font-lg);
+  margin: 0;
+  font-size: 24px;
   font-weight: 700;
-  color: var(--text-primary);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: white;
 }
 .user-hint {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: var(--font-xs);
-  color: var(--text-muted);
+  gap: 8px;
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: #dfebff;
 }
-.logout-btn {
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: #bfd4ff; flex: none }
+.status-dot.online { background: #62f2bf }
+.account-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-default);
-  background: transparent;
-  color: var(--text-muted);
+  gap: 8px;
+  padding: 0 18px;
+  min-height: 42px;
+  border-radius: 10px;
+  border: 1px solid #ffffff85;
+  background: #102d62a8;
+  color: white;
   cursor: pointer;
-  transition: all var(--transition-fast);
-  flex-shrink: 0;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
 }
-.logout-btn:hover {
-  color: var(--color-rise);
-  border-color: var(--color-rise);
-  background: var(--color-rise-glow);
-}
-
-/* 栏目入口列表 */
+.account-action.login { background: white; color: #16449b }
+.account-action:hover { background: #e0ecff; color: #102b5e }
+.account-banner .account-action:focus-visible { outline: 3px solid white; outline-offset: 4px }
 .entry-list {
-  display: flex;
-  flex-direction: column;
-  padding: var(--spacing-xs) var(--spacing-sm);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
 }
 .entry-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
-  gap: var(--spacing-md);
-  padding: var(--spacing-md) var(--spacing-sm);
-  background: transparent;
-  border: none;
-  border-top: 1px solid var(--border-default);
+  gap: 16px;
+  padding: 22px;
   cursor: pointer;
   text-align: left;
-  transition: background var(--transition-fast);
   font-family: inherit;
 }
-.entry-item:first-child {
-  border-top: none;
-}
-/* 覆盖 .glass-card:hover 全局规则：容器 hover 时不整体变背景，
-   动态变化只针对被选中（hover/active）的单个条目，避免看起来全部被选中 */
-.entry-list.glass-card:hover {
-  background-color: transparent;
-  border-color: var(--border-default);
-  box-shadow: var(--glass-shadow);
-}
-.entry-item:hover {
-  background: var(--bg-card-hover);
-}
-.entry-item:active {
-  background: var(--color-primary-glow);
-  transform: scale(0.995);
-}
 .entry-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: transform var(--transition-fast);
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--color-primary-light);
 }
-.entry-item:hover .entry-icon,
-.entry-item:active .entry-icon {
-  transform: translateX(2px);
+.entry-item:nth-child(2) .entry-icon { color: #128779 }
+.entry-item:nth-child(3) .entry-icon { color: var(--color-rise) }
+.entry-item:nth-child(4) .entry-icon { color: #8664df }
+.entry-text { display: grid; gap: 4px; grid-column: 1 / -1 }
+.entry-label { font-size: 17px; color: var(--text-primary); font-weight: 700 }
+.entry-desc { font-size: 14px }
+.entry-arrow { grid-area: 1 / 2 }
+@media (max-width: 1023px) {
+  .entry-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+  .entry-item { grid-template-columns: auto 1fr auto }
+  .entry-text { grid-column: 2 }
+  .entry-arrow { grid-column: 3 }
+  .entry-desc { font-size: 13px }
 }
-.entry-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-.entry-label {
-  font-size: var(--font-md);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.entry-desc {
-  font-size: var(--font-xs);
-  color: var(--text-muted);
-}
-.entry-arrow {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  opacity: 0.6;
-  transition: transform var(--transition-fast), opacity var(--transition-fast);
-}
-.entry-item:hover .entry-arrow,
-.entry-item:active .entry-arrow {
-  transform: translateX(2px);
-  opacity: 1;
-}
-
 @media (max-width: 767px) {
-  .mine-page { padding: var(--spacing-sm); }
-  .avatar { width: 44px; height: 44px; }
-  .avatar-initial { font-size: var(--font-lg); }
+  .mine-page { padding: var(--spacing-sm) }
+  .mine-body { gap: 12px }
+  .account-banner { flex-wrap: wrap; gap: 16px; padding: 22px 18px 18px }
+  .avatar { width: 48px; height: 48px; font-size: 21px }
+  .user-name { font-size: 18px }
+  .user-hint { font-size: 12px; gap: 6px }
+  .account-action { width: 100%; min-height: 44px }
+  .entry-list { grid-template-columns: minmax(0, 1fr); gap: 10px }
 }
 </style>

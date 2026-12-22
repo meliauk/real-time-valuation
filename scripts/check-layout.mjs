@@ -85,6 +85,16 @@ async function inspect(width, height, theme) {
           const items = [...view.querySelectorAll('.entry-item')]
           if (items.length !== 8 || new Set(items.map(el => el.offsetLeft)).size !== (desktop ? 4 : 1)) errors.push('settings grid')
         }
+        if (expected === '/mine') {
+          const entries = [...view.querySelectorAll('.entry-item')]
+          const columns = desktop ? 4 : innerWidth >= 768 ? 2 : 1
+          if (entries.length !== 4 || new Set(entries.map(el => el.offsetLeft)).size !== columns) errors.push('profile grid')
+          const banner = view.querySelector('.account-banner')
+          if (!banner || getComputedStyle(banner).backgroundImage === 'none') errors.push('profile background')
+          for (const el of view.querySelectorAll('.mine-body,.account-banner,.user-name,.account-action')) {
+            if (el.scrollWidth > el.clientWidth + 1) errors.push('overflow ' + el.className)
+          }
+        }
         for (const el of view.querySelectorAll('.settings-body,.manage-body,.entry-item,.setting-item,.about-row,.sync-row,.auth-card,.detail-body,.desk-inner,.charity-body,.news-header,.fund-op-card')) {
           if (el.clientWidth && el.scrollWidth > el.clientWidth + 3) errors.push('overflow ' + el.className)
         }
