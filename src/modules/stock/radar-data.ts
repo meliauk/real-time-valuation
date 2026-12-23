@@ -1,6 +1,8 @@
+import { readRadar, saveRadar } from './radar-cache'
+import { sampleStocks, type Board } from './radar-catalog'
 import { StockSDK } from 'stock-sdk'
 import { genCallbackName, jsonpRequest } from '@/shared/net/jsonp-main'
-import { confirmed, displayBars, eligible, type Bar } from './radar-rules'
+import { confirmed, displayBars, eligible, type Bar, type Stock } from './radar-rules'
 import { beijingNow } from '@/shared/utils/date-format'
 import { TENCENT_URLS } from '@/config/constants'
 import { tencentKlineCode } from '@/shared/net/tencent-codec'
@@ -41,6 +43,50 @@ export async function directory() {
   const data = await loadDirectory()
   recent = { at: Date.now(), data }
   return data
+}
+
+// 分页请求可能迟到。只允许按时完成且通过完整性校验的响应进入缓存。
+export async function retryRadar<T>(load: () => Promise<T>, timeout = 8000): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([load(), new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error('行情超时')), timeout)
+      })])
+    } catch (error) {
+      if (attempt) throw error
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
+type Members = { day: string; items: Stock[] }
+const members = new Map<string, Members>()
+
+export async function boardMembers(board: Board, day: string, force = false) {
+  const key = 'industry:' + board.name
+  const saved = members.get(key) ?? await readRadar<Members>(key)
+  const valid = saved && saved.day <= day && Array.isArray(saved.items) && saved.items.length
+  if (valid && saved.day === day && !force) return { ...saved, source: '当日缓存' }
+  const remote = board.remote
+  if (remote) {
+    try {
+      const list = await retryRadar(() => constituents(remote))
+      const items = list.map(({code,name}) => ({code,name}))
+      if (items.length) {
+        const data = {day, items}
+        members.set(key, data)
+        const persisted = await saveRadar(key, data)
+        return { ...data, source: '完整', persisted }
+      }
+    } catch {
+      // 请求失败或分页不完整时，保留上次成功名单。
+    }
+  }
+  if (valid) return { ...saved, source: saved.day === day ? '当日缓存' : '历史缓存' }
+  const items = sampleStocks(board.name)
+  return { items, day: '', source: items.length ? '代表股' : '不可用' }
 }
 
 export async function constituents(code: string) {

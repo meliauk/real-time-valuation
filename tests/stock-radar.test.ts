@@ -149,3 +149,16 @@ it('访客和账号分区，重载保留持仓、清空行业及已读状态', a
   expect(again.read).toEqual(['event'])
   expect(again.industries).toEqual([])
 })
+
+it('雷达缓存数据库分开使用游客与两个账号的分区，禁用存储时仍可继续', async () => {
+  const open = vi.fn(() => { throw Error('禁用存储') })
+  vi.stubGlobal('indexedDB',{open})
+  for (const id of ['', 'a'.repeat(36), 'b'.repeat(36)]) {
+    vi.stubGlobal('sessionStorage',{getItem:()=>JSON.stringify({id})})
+    vi.resetModules()
+    const {readRadar,saveRadar} = await import('../src/modules/stock/radar-cache')
+    expect(await readRadar('last')).toBeUndefined()
+    expect(await saveRadar('last',{})).toBe(false)
+    expect(open).toHaveBeenLastCalledWith((id ? 'fund:'+id+':' : '')+'stock-radar-cache-v1',1)
+  }
+})

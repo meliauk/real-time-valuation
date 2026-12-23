@@ -12,6 +12,8 @@ flowchart LR
         View["Vue 看板"] -->|查询| Fund["基金与行情"]
         View -->|股票页| Radar["选股雷达"]
         Radar -->|行业、持仓标记、已读事件| Local
+        Radar -->|启动或重用| Task["Pinia 扫描任务"]
+        Task <-->|按账号读写名单与结果| RadarDB[("IndexedDB")]
         View -->|记账| Holding["持仓结算"]
         View -->|账号操作| Sync["同步模块"]
         Fund -->|净值| Holding
@@ -30,9 +32,9 @@ flowchart LR
         Data[("账号快照")]
     end
     Fund -->|取数| Market["行情与净值源"]
-    Radar -->|东财行业与日线、腾讯日线与报价、新浪日线| Market
+    Task -->|东财行业与日线、腾讯日线与报价、新浪日线| Market
     Radar -->|断源检索| Catalog["内置行业与代表股代码"]
-    Radar -.->|可选 GET| API
+    Task -.->|可选 GET| API
     Scanner -.->|定时取行情| Market
     Fund -.->|净值与订阅| API
     Sync -->|登录| Auth
@@ -44,7 +46,7 @@ flowchart LR
 
 | 组件与入口 | 职责、设计依据与数据归属 |
 | --- | --- |
-| [选股雷达](../src/views/stock-radar.vue) · [后台扫描](../server/src/stock-radar.ts) | 浏览器用 Pinia 隔离持仓和已读事件，按需加载 ECharts。公共池每进程两路并发，保留最近 510 条日线，跨收盘比对重叠区首日，复权变化时重取。前端按本机股票池评分，避免上传个人持仓。见[详细流程](DATA_FLOW.md#f009-选股与预警) |
+| [选股雷达](../src/views/stock-radar.vue) · [后台扫描](../server/src/stock-radar.ts) | 浏览器用 [Pinia 任务](../src/modules/stock/radar-scanner.ts)维持弹窗关闭后的扫描，大批日线存入独立 IndexedDB 避免占用记账存储空间，按需加载 ECharts。公共池每进程两路并发，保留最近 510 条日线，跨收盘比对重叠区首日，复权变化时重取。前端按本机股票池评分，避免上传个人持仓。见[详细流程](DATA_FLOW.md#f009-选股与预警) |
 | [应用入口](../src/main.ts) · [基金启动](../src/modules/fund/fund-bootstrap.ts) | Vue 页面共享 Pinia 状态。`startFundModule` 恢复自选、持仓、计划和缓存，预热目录后刷新。收盘、实时和海外行情分开调度，避免每次切页都重建任务 |
 | [估值合并](../src/modules/fund/valuation/fund-valuation-merge.ts) · [结算](../src/modules/holding/settlement.ts) | 行情源提供报价与披露，浏览器计算展示值和持仓。估算与确认分开，逐日用 Decimal 处理金额，避免把盘中波动写成确认收益 |
 | [本地存储](../src/shared/cache/local-storage-io.ts) · [快照字段](../src/modules/sync/collect-fund-data.ts) | 游客数据留在浏览器。账号切换后重载对应分区。自动同步只取 `durable` 中的自选、持仓、计划等字段，行情缓存可重建 |
@@ -145,6 +147,8 @@ flowchart LR
 - F001 延迟入口脚本，分别在深色、浅色和纯白主题下选中启动提示，确认蓝底白字。开启减少动态效果时加载条静止。8 秒后用 Tab 聚焦「重新加载」，检查焦点框及重试后路由。恢复脚本后检查启动页消失，看板选区仍清晰。
 
 - F008 用两只本机持仓、四只私有核验基金，在截止前检查 2/2 和 4/4。检查未覆盖、休市、旧样本、失败保留上次结果、403 隐藏及手机宽度。持仓匹配只读本机 Pinia 状态，监控请求不传持仓。
+
+- F009 关闭弹窗再开，核对进度延续。切断行业接口后核对缓存日期、代表股、失败和跳过计数。切换账号后确认结果隔离。320 像素宽度检查进度、行业卡片和结果列表。
 
 - F009 打开可评分个股，在日 K 和周 K 之间往返。核对周期、最后日期、均线、MACD 及交叉标记同步切换，日收盘价与周收盘价分开标明。评分依据固定，缺数据和未满足分列。仅行情不画交叉标记。
 

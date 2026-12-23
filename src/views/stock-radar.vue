@@ -1,39 +1,29 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowReactive, shallowRef, watch, nextTick } from 'vue'
-import { catalog, defaults, localStocks, sampleStocks } from '@/modules/stock/radar-catalog'
+import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
+import { defaults, localStocks } from '@/modules/stock/radar-catalog'
 import { searchStocks } from '@/modules/stock/search/stock-search'
 import { use } from 'echarts/core'
 import { BarChart, CandlestickChart } from 'echarts/charts'
 import { MarkPointComponent } from 'echarts/components'
 import VChart from '@/components/fund-detail/chart-echarts'
 import { useStockStore } from '@/modules/stock/stock-store'
-import { useRadar, generation } from '@/modules/stock/radar-state'
-import { analyze, averageAt, calendar, eligible, previewOnly, type Stock } from '@/modules/stock/radar-rules'
-import { directory, constituents, history, benchmark, minute, snapshot, pool, api } from '@/modules/stock/radar-data'
-import { beijingNow } from '@/shared/utils/date-format'
-import { isCnTradingDay } from '@/modules/fund/valuation/cn-trading-day'
+import { useRadar } from '@/modules/stock/radar-state'
+import { calcMACD } from 'stock-sdk/indicators'
+import { averageAt, crossings, eligible, type Stock } from '@/modules/stock/radar-rules'
+import { api } from '@/modules/stock/radar-data'
+import { storeToRefs } from 'pinia'
+import { useRadarScanner, type Result } from '@/modules/stock/radar-scanner'
 
 use([CandlestickChart, BarChart, MarkPointComponent])
 defineEmits(['close'])
 const modal = ref<HTMLDialogElement>()
 const radar = useRadar()
 const store = useStockStore()
-const next = generation()
-const boards = shallowRef(catalog())
-const limited = ref<string[]>([])
-const remoteAvailable = ref(false)
-const flow = ref(new Map<string, number | null>())
+const scanner = useRadarScanner()
+const { boards, flow, remoteAvailable, coverage, rows, errors, busy, total, done, stamp, extra,
+  cacheFailed, previous, stale, reused, progress, scope, chosen, missed, selectedBoards } = storeToRefs(scanner)
+const limited = computed(()=>Object.keys(coverage.value).filter(k=>coverage.value[k].source==='代表股'))
 const groups = ['重点关注','异动','潜力观察','风险预警']
-type Candidate = Stock & { sectors: string[] }
-type Result = Candidate & (ReturnType<typeof analyze> | ReturnType<typeof previewOnly>) & {
-  ids: string[]; source:string; adjusted:boolean; time?:string
-}
-const rows = shallowReactive<Result[]>([])
-const errors = ref<string[]>([])
-const busy = ref(false)
-const total = ref(0)
-const done = ref(0)
-const stamp = ref('')
 const selected = ref('')
 const period = ref<'day'|'week'>('day')
 const metric = ref('涨跌幅')
@@ -41,14 +31,9 @@ const editing = ref(false)
 const filter = ref('')
 const search = ref('')
 const pending = ref<string[]>([])
-const scope = computed(() => radar.resolveIndustries(boards.value))
-const chosen = computed(() => boards.value.filter(b => scope.value.includes(b.code)))
-const missed = computed(() => scope.value.filter(key => !chosen.value.some(b=>b.code===key)))
-const selectedBoards = computed(() => chosen.value.length || !missed.value.length ? chosen.value : boards.value.filter(b=>defaults.includes(b.name)))
 const query = ref('')
 const matches = ref<Stock[]>([])
 const finding = ref(false)
-const extra = ref<Stock>()
 const keyword = computed(() => query.value.trim().toLowerCase())
 const industryHits = computed(() => boards.value.filter(b=>b.name.includes(keyword.value)))
 const picker = computed(() => boards.value.filter(b=>b.name.includes(search.value.trim())))
@@ -78,21 +63,31 @@ function inspect(code:string) {
 }
 function lookup(s:Stock) {
   query.value=''
-  extra.value = s
-  if (rows.some(r=>r.code===s.code)) inspect(s.code)
-  else void scan()
+  if (rows.value.some(r=>r.code===s.code)) inspect(s.code)
+  else scanner.searchStock(s)
 }
 function choose(name:string) {
   query.value=''
   pending.value = [name]
   apply()
 }
-const visible = computed(() => rows.filter(r => !filter.value || r.sectors.includes(filter.value) || r.alerts.length)
+const visible = computed(() => rows.value.filter(r => !filter.value || r.sectors.includes(filter.value) || r.alerts.length)
   .sort((a,b) => (b.score ?? -1)-(a.score ?? -1)))
-const scored = computed(()=>rows.filter(r=>r.score!==null).length)
+const scored = computed(()=>rows.value.filter(r=>r.score!==null).length)
+const stats = computed(() => {
+  const p = progress.value
+  const updating = busy.value
+  const skipped = updating ? p.skipped : scanner.skipped
+  return {
+    可评分: updating ? p.scored : scored.value,
+    仅行情: updating ? p.quotes : rows.value.length-scored.value,
+    失败: updating ? p.failed : done.value-rows.value.length-skipped,
+    跳过: skipped,
+  }
+})
 const columns = computed(() => groups.map(name => ({name, list: visible.value.filter(r => r.group === name)})))
-const unread = computed(() => rows.flatMap(r => r.ids).filter(id => !radar.read.includes(id)))
-const current = computed(() => rows.find(r => r.code === selected.value))
+const unread = computed(() => stale.value ? [] : rows.value.flatMap(r => r.ids).filter(id => !radar.read.includes(id)))
+const current = computed(() => rows.value.find(r => r.code === selected.value))
 const origins = computed(()=>{
   const r = current.value
   if (!r) return []
@@ -107,11 +102,9 @@ function edit() {
   editing.value = true
 }
 function apply() {
-  extra.value = undefined
-  radar.industries = [...pending.value]
-  radar.save()
+  selected.value = filter.value = ''
   editing.value = false
-  void scan()
+  scanner.setIndustries(pending.value)
 }
 function tile(code: string, rate: number | null) {
   const value = metric.value === '涨跌幅' ? rate : flow.value.get(code)
@@ -126,126 +119,24 @@ function add(r: Result) {
 }
 function remove(s: Stock) {
   radar.toggle(s)
-  void scan()
 }
-function report(e: unknown) {
-  return e instanceof Error && !e.message.includes('http') && /^(行情|停牌|完整周线|交易日历)/.test(e.message) ? e.message : '行情暂不可用'
-}
-async function scan() {
-  const active = next()
-  busy.value = true
-  selected.value = filter.value = ''
-  errors.value = []
-  limited.value = []
-  rows.length = total.value = done.value = 0
-  stamp.value = ''
-  try {
-    const now = beijingNow()
-    const cal = calendar(now)
-    const end = cal.days[cal.days.length-1]
-    const clock = now.format('HH:mm')
-    const live = isCnTradingDay(now) && ((clock >= '09:30' && clock < '11:30') || (clock >= '13:00' && clock < '15:00'))
-    const [{list, money}, base, cached] = await Promise.all([
-      Promise.race([directory(),new Promise<never>((_,reject)=>setTimeout(reject,3200))])
-        .catch(() => ({list:[],money:new Map<string,number|null>()})),
-      Promise.race([benchmark(cal.days).catch(() => undefined),new Promise<undefined>(resolve=>setTimeout(resolve,2200))]),
-      snapshot().catch(() => null),
-    ])
-    if (!active()) return
-    boards.value = catalog(list)
-    remoteAvailable.value = !!list.length
-    flow.value = money
-    if (list.length && ![...money.values()].some(x => x != null)) errors.value.push('行业资金流不可用')
-    if (!cached) errors.value.push('公共扫描不可用，已切换直连')
-    if (list.length && scope.value.some((key,i)=>key!==radar.industries?.[i])) {
-      radar.industries = [...scope.value]
-      radar.save()
-    }
-    const ranks = list.filter(x => x.changePercent != null).sort((a,b) => b.changePercent!-a.changePercent!)
-    const stocks = new Map<string, Candidate>()
-    for (const s of [...(extra.value?[extra.value]:[]),...radar.held,...store.watchlist]) {
-      if (eligible(s) && !stocks.has(s.code)) stocks.set(s.code,{...s,sectors:[],name:store.quoteMap.get(s.code)?.name || ('name' in s && typeof s.name === 'string' ? s.name : s.code)})
-    }
-    await pool(selectedBoards.value, active, async b => {
-      let items: Stock[] = b.remote ? await Promise.race([
-        constituents(b.remote).catch(() => []),new Promise<Stock[]>(resolve=>setTimeout(()=>resolve([]),4500)),
-      ]) : []
-      if (!active()) return
-      if (!items.length) {
-        items = sampleStocks(b.name)
-        if (items.length) limited.value.push(b.name)
-      }
-      if (!items.length) errors.value.push(b.name + ' 成分股不可用')
-      for (const {code,name} of items) {
-        if (!eligible({code}) || (/ST|退/i.test(name) && !stocks.has(code))) continue
-        const sectors = stocks.get(code)?.sectors ?? []
-        stocks.set(code,{code,name,sectors:[...sectors,b.code]})
-      }
-    })
-    if (!active()) return
-    total.value = stocks.size
-    stamp.value = end + ' 收盘 · ' + now.format('HH:mm') + ' 扫描'
-    let failures = 0
-    let skipped = 0
-    let noMinute = 0
-    await pool([...stocks.values()],active,async s => {
-      try {
-        const entry = cached?.[s.code]
-        const bars = entry?.bars?.filter(b => b.date<=end)
-        const useCache = bars?.[bars.length-1]?.date === end && entry && entry.fetched >= Date.parse(end+'T15:00:00+08:00') && entry.fetched <= Date.now()
-        if (!useCache && failures >= 6) {
-          skipped++
-          return
-        }
-        const series = await history(s.code,cal,useCache ? bars : undefined).catch(e => {
-          failures++
-          throw e
-        })
-        if (!useCache && failures < 6) failures = 0
-        if (!active()) return
-        let move = entry?.move
-        if (!series.reason && live && (!move || Date.now()-move.at>180000)) move = await minute(s.code).catch(() => undefined)
-        if (!active()) return
-        if (!live || !move || move.at>Date.now() || Date.now()-move.at>180000) move = undefined
-        if (!series.reason && live && !move) noMinute++
-        const rankIndex = ranks.findIndex(b=>s.sectors.includes(b.name))
-        const ranked = ranks[rankIndex]
-        const result = series.reason ? previewOnly(series.bars,series.price,series.reason,cal) : analyze(series.bars,cal,radar.owns(s.code),{
-          move, benchmark:base,
-          sector: ranked ? {name:ranked.name,rank:rankIndex+1,count:ranks.length,change:ranked.changePercent!,time:now.format('HH:mm')}:undefined,
-          missingSector: !list.length ? '在线行业目录不可用，无法取得涨幅排名'
-            : !s.sectors.length ? '未匹配关注行业，无法比较行业排名' : '已选行业缺少有效涨幅',
-        })
-        const ids = result.alerts.map(x => s.code+' '+x)
-        rows.push({...s,...result,name:series.name || s.name,ids,source:series.source,adjusted:series.adjusted,time:series.time})
-        if (extra.value?.code===s.code || total.value===1) inspect(s.code)
-      } catch(e) {
-        if (active()) errors.value.push(s.name+' '+s.code+' · '+report(e))
-      } finally {
-        if (active()) done.value++
-      }
-    })
-    if (active() && skipped) errors.value.unshift('行情连续失败，本轮暂停直连，跳过 '+skipped+' 只。请稍后重扫')
-    if (active() && noMinute) errors.value.push(noMinute+' 只缺少有效分钟行情，未判断盘中异动')
-  } catch(e) {
-    if (active()) errors.value.push(report(e))
-  } finally {
-    if (active()) busy.value = false
-  }
-}
+watch(rows, (items, old) => {
+  if (!items.length) selected.value = ''
+  if (!old.length && items.length && total.value===1) inspect(items[0].code)
+  if (extra.value && !selected.value && !old.some(r=>r.code===extra.value?.code) && items.some(r=>r.code===extra.value?.code)) inspect(extra.value.code)
+})
 const chartData = computed(()=>{
   const r = current.value
   if (!r) return
   const weekly = period.value==='week'
   const bars = weekly ? r.weekly : r.bars
-  const macd = weekly ? r.weekMacd : r.dayMacd
-  const crossings = weekly ? r.weeks : r.daily
+  const macd = r.score===null ? [] : calcMACD(bars.map(b=>b.close))
   const last = bars[bars.length-1]
   const averages = r.score===null ? [] : [5,10,20].map((n,index)=>({
     name:'MA'+n, color:['#ca7b12','#4485e7','#9c65db'][index],
     values:bars.slice(-60).map((_,i,tail)=>averageAt(bars,n,bars.length-tail.length+i+1)),
   }))
-  return {bars,macd,crossings,last,averages,latest:macd[macd.length-1]}
+  return {bars,macd,crossings:crossings(macd),last,averages,latest:macd[macd.length-1]}
 })
 const chart = computed(() => {
   const source = chartData.value
@@ -284,17 +175,25 @@ const chart = computed(() => {
     ],
   }
 })
-onMounted(() => { modal.value?.showModal(); void scan() })
-onBeforeUnmount(() => { next(); modal.value?.close() })
+onMounted(() => { modal.value?.showModal(); void scanner.open() })
+onBeforeUnmount(() => { modal.value?.close() })
 </script>
 
 <template>
   <Teleport to="body">
     <dialog ref="modal" aria-label="选股雷达" @cancel.prevent="$emit('close')">
       <header>
-        <h2>选股雷达</h2>
-        <button class="primary" :disabled="busy" @click="scan">{{ busy ? '扫描中' : '重新扫描' }}</button>
-        <button @click="$emit('close')">返回</button>
+        <h2>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M21.6 9a10 10 0 1 1-6.6-6.6M17.5 11a5.6 5.6 0 1 1-4.5-4.5M12 12l8-8"/>
+            <circle cx="12" cy="12" r="1.2" fill="currentColor"/>
+          </svg>
+          选股雷达
+        </h2>
+        <button class="primary" :disabled="busy" @click="scanner.scan(true)">{{ busy ? '扫描中' : '重新扫描' }}</button>
+        <button class="close" aria-label="关闭选股雷达" @click="$emit('close')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
       </header>
       <div class="searchbar">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -325,8 +224,42 @@ onBeforeUnmount(() => { next(); modal.value?.close() })
           <small v-if="!picker.length">当前目录没有匹配项</small>
         </div>
       </section>
+      <section class="overview" role="status">
+        <svg class="sweep" viewBox="-120 -120 240 240" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="beam" x1="0" y1="1" x2="1" y2="0">
+              <stop stop-color="#60dfff" stop-opacity="0"/><stop offset="1" stop-color="#80eaff" stop-opacity=".48"/>
+            </linearGradient>
+          </defs>
+          <g stroke="currentColor" stroke-opacity=".32">
+            <circle v-for="n in 5" :key="n" :r="n*23"/>
+            <path d="M-115 0H115M0-115V115M-81-81 81 81M-81 81 81-81"/>
+          </g>
+          <path fill="url(#beam)" d="M0 0 -30 -111 A115 115 0 0 1 98 -60Z"/>
+          <path stroke="#86ecff" d="M0 0 98 -60"/>
+          <g fill="#9af4ff"><circle r="4"/><circle cx="42" cy="-36" r="4"/><circle cx="-52" cy="14" r="3"/><circle cx="18" cy="59" r="3"/></g>
+        </svg>
+        <div class="scan-data">
+          <div class="scan-count">
+            <span>{{ busy ? total ? '正在扫描' : '正在读取股票池' : stale ? '上次扫描' : '已处理' }}</span>
+            <strong v-if="total">{{ done }} <i>/ {{ total }}</i></strong>
+            <span v-if="total" class="percent">{{ Math.floor(done*100/total) }}%</span>
+          </div>
+          <progress v-if="total" :value="done" :max="total" aria-label="股票处理进度"/>
+          <div class="stats" v-if="total">
+            <span v-for="(num,label) in stats" :key="label">{{ label }} <b>{{ num }}</b></span>
+          </div>
+          <div class="scan-note">{{ stamp || '合并行业、自选与持仓，按股票代码去重' }}
+            <span v-if="previous"> · {{ stale ? '历史结果，仅供回看' : '更新中，暂显上次结果' }}</span>
+            <span v-else-if="busy"> · 关闭弹窗后继续</span>
+            <span v-else-if="reused"> · 已恢复本机结果</span>
+          </div>
+        </div>
+      </section>
+      <p v-if="cacheFailed" role="alert">雷达缓存写入失败，刷新网页后可能需要重新扫描。</p>
       <div class="line scope">
         <b>关注行业</b>
+        <small v-if="limited.length">{{ limited.length }} 个行业仅含代表股</small>
         <button v-if="filter" @click="filter=''">显示全部</button>
         <select v-if="remoteAvailable && selectedBoards.some(b=>b.remote)" v-model="metric" aria-label="热力图指标">
           <option>涨跌幅</option><option>今日主力净流入</option>
@@ -337,13 +270,13 @@ onBeforeUnmount(() => { next(); modal.value?.close() })
         <button v-for="b in selectedBoards" :key="b.code" :aria-pressed="filter===b.code"
           :style="{background:tile(b.remote || '',b.changePercent).color}" @click="filter=filter===b.code?'':b.code">
           <strong>{{ b.name }}</strong>
-          <span v-if="b.remote">{{ tile(b.remote,b.changePercent).text }}</span>
-          <span v-else>{{ sampleStocks(b.name).length }} 只代表股</span>
+          <span v-if="b.remote && remoteAvailable">{{ tile(b.remote,b.changePercent).text }}</span>
+          <small v-if="coverage[b.name]">{{ coverage[b.name].count }} 只 · {{ coverage[b.name].source }} {{ coverage[b.name].source==='历史缓存' ? coverage[b.name].day : '' }}</small>
+          <small v-else>读取名单中…</small>
         </button>
       </div>
       <small v-if="missed.length">有 {{ missed.length }} 个已选行业暂未加载，已保留原选择。{{ !chosen.length ? '暂用默认行业。' : '' }}</small>
-      <small v-if="limited.length">{{ remoteAvailable ? limited.join('、') : '在线行业目录暂不可用' }} · 仅扫描代表股，个股行情单独获取</small>
-      <div v-if="radar.held.length" class="line"><b>我的持仓</b>
+      <div v-if="radar.held.length" class="line holdings"><b>我的持仓</b>
         <button v-for="s in radar.held" :key="s.code" :aria-label="'解除持仓 '+s.name" @click="remove(s)">{{ s.name }} ×</button>
       </div>
       <p v-if="radar.failed" role="alert">本机保存失败，变更仅本页有效</p>
@@ -351,12 +284,6 @@ onBeforeUnmount(() => { next(); modal.value?.close() })
         {{ unread.length }} 条新死叉，请复核卖出条件 · {{ unread.join('、') }}
         <button @click="radar.acknowledge(unread)">标为已读</button>
       </div>
-      <div class="line status" role="status">
-        <b>{{ busy && !total ? '正在读取股票池…' : (busy ? '扫描中 ' : '已扫描 ') + done + ' / ' + total }}</b>
-        <span v-if="total">可评分 {{ scored }} · 仅行情 {{ rows.length-scored }} · 失败 {{ done-rows.length }}</span>
-        <small>{{ stamp }}</small>
-      </div>
-      <progress v-if="busy && total" :value="done" :max="total"/>
       <details v-if="errors.length" :open="!rows.length || !!extra">
         <summary>{{ errors[0] }}{{ errors.length>1 ? ' · 共 '+errors.length+' 条提示' : '' }}</summary>
         <p v-for="(e,i) in errors.slice(1)" :key="i">{{ e }}</p>
@@ -406,10 +333,10 @@ onBeforeUnmount(() => { next(); modal.value?.close() })
         <p>{{ total ? '请稍后重试，或搜索其他 A 股。' : '选择行业，或输入股票名称、代码直接分析。' }}</p>
         <button v-if="!total" @click="pending=[...defaults];apply()">扫描默认行业</button>
       </div>
-      <div v-if="scored" class="grid">
+      <div v-if="scored && (!busy || previous)" class="grid" :class="{unpaired: columns.filter(c=>!c.list.length).length%2}">
         <section v-for="col in columns" :key="col.name">
-          <b>{{ col.name }}　{{ col.list.length }}</b>
-          <small v-if="!col.list.length">{{ busy ? '扫描中…' : col.name==='风险预警' && !radar.held.length ? '在自选卡片标记持仓后开启' : '暂无命中' }}</small>
+          <b>{{ col.name }}<em>{{ col.list.length }}</em></b>
+          <small v-if="!col.list.length">{{ col.name==='风险预警' && !radar.held.length ? '在自选卡片标记持仓后开启' : '暂无命中' }}</small>
           <button v-for="r in col.list" :key="r.code" class="row" @click="inspect(r.code)">
             <strong>{{ r.name }} · {{ r.code }}</strong><span>{{ r.score }} 分</span>
             <small>{{ r.reasons.join(' · ') }}</small>
@@ -432,31 +359,21 @@ onBeforeUnmount(() => { next(); modal.value?.close() })
 </template>
 
 <style scoped>
-dialog { width:min(940px,96vw); max-width:96vw; max-height:92dvh; margin:auto; padding:0 24px 20px; border:1px solid var(--border-default); border-radius:20px; background:var(--bg-surface); color:var(--text-primary); font-size:14px; line-height:1.55; overscroll-behavior:contain; font-variant-numeric:tabular-nums }
 dialog,dialog * { box-sizing:border-box }
-dialog::backdrop { background:rgba(8,16,32,.52) }
 header,.line,.searchbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
-header { position:sticky; top:0; padding:18px 0; background:var(--bg-surface); z-index:2 }
-h2 { font-size:21px; margin:0 auto 0 0 }
 button,input,select { padding:7px 12px; border:1px solid var(--border-default); border-radius:9px; background:var(--bg-card); color:inherit; cursor:pointer; font:inherit; font-size:13px }
 button:hover,button[aria-pressed=true],.searchbar:focus-within { border-color:var(--color-primary); box-shadow:0 0 0 2px var(--color-primary-glow) }
-button.primary { background:#235ccd; color:white; border-color:transparent }
 button:disabled { opacity:.68 }
 small,p { color:var(--text-secondary); font-size:12px; overflow-wrap:anywhere }
 p,.line { margin:8px 0 }
-.searchbar { background:var(--bg-card); padding:6px 8px 6px 14px; flex-wrap:nowrap; border:1px solid var(--border-default); border-radius:12px }
 .searchbar input { border:none; background:transparent; outline:none; padding:6px 0; font-size:15px; min-width:0; flex:1; cursor:text }
 section,.empty { background:var(--bg-card); border:1px solid var(--border-default); padding:12px 16px; border-radius:12px; margin:10px 0; min-width:0 }
 .scope { margin:16px 0 10px }
-.scope select,.status small,.quotes .line small { margin-left:auto }
-.status { border-top:1px solid var(--border-default); padding-top:14px; margin-top:16px }
+.scope select,.quotes .line small { margin-left:auto }
 .alert,details { padding:10px 12px; border-left:3px solid #ed9947; background:var(--bg-card); overflow-wrap:anywhere }
-progress { width:100%; height:5px; accent-color:var(--color-primary) }
 .tiles,.choices,.grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(136px,1fr)); margin-bottom:8px }
 .choices { max-height:190px; overflow:auto }
 .choices label { display:flex; gap:6px; align-items:center; cursor:pointer; padding:5px }
-.tiles button { display:flex; justify-content:space-between; flex-wrap:wrap; align-items:center; padding:12px; gap:4px; font-size:14px }
-.tiles span { font-size:12px }
 .grid { grid-template-columns:repeat(2,minmax(0,1fr)); margin:12px 0 }
 .grid section { margin:0; max-height:240px; overflow:auto; --dot:#ed5a4c }
 .grid section:nth-child(2) { --dot:#e09525 }
@@ -489,21 +406,88 @@ summary { cursor:pointer }
   .evidence { grid-template-columns:1fr auto; gap:3px }
   .evidence div { grid-area:2/1/3/3 }
   .breakdown small { margin-left:0 }
-  dialog { padding:0 12px 14px; border-radius:14px }
-  header { padding:12px 0 }
-  h2 { font-size:18px }
-  .line,.grid,.tiles,.searchbar { gap:6px }
-  section,.tiles button { padding:9px }
+  .line,.searchbar { gap:6px }
+  section { padding:9px }
   .grid { grid-auto-flow:dense }
+  .grid.unpaired section:nth-last-child(1 of :not(:has(.row))) { grid-column:1/-1 }
   .grid section:has(.row) { grid-column:1/-1 }
   .grid section:nth-child(4):has(.row) { order:-1 }
-  .grid section:nth-child(4):not(:has(.row)) { grid-column:1/-1 }
   .tiles { grid-template-columns:repeat(3,minmax(0,1fr)) }
-  .tiles button { font-size:13px; justify-content:center }
+  .tiles button { font-size:13px }
   .picker input:not([type=checkbox]) { width:100% }
   .quote { padding:8px 5px; grid-template-columns:1.6fr 1fr 1.1fr 46px; font-size:12px }
   .quote small { display:block }
+}
+
+dialog { width:min(1040px,96vw); max-width:96vw; max-height:92dvh; margin:auto; color:var(--text-primary); font-size:14px; line-height:1.55; overscroll-behavior:contain; font-variant-numeric:tabular-nums; padding:0 28px 24px; border:0; border-radius:24px; background:var(--bg-card); box-shadow:0 32px 100px #09163640 }
+dialog::backdrop { background:#0a183b66; backdrop-filter:blur(5px) }
+header { position:sticky; top:0; z-index:2; background:var(--bg-card); padding:22px 0 18px; gap:10px }
+h2 { font-size:21px; margin:0 auto 0 0; font-weight:700; display:flex; align-items:center; gap:10px }
+h2 svg { width:36px; height:36px; background:var(--color-primary-glow); color:var(--color-primary); border-radius:12px; padding:6px }
+button { transition:background .15s,box-shadow .15s }
+button.primary { background:var(--color-primary); color:white; border-color:transparent; font-weight:600; padding-inline:17px; border-radius:11px }
+.close { display:grid; place-items:center; width:36px; height:36px; padding:0; border:0; background:var(--bg-input); border-radius:50%; color:var(--text-secondary) }
+.searchbar { padding:6px 8px 6px 14px; flex-wrap:nowrap; background:var(--bg-input); border:1px solid transparent; border-radius:14px; color:var(--text-secondary) }
+.searchbar input { color:var(--text-primary) }
+.searchbar button { font-weight:600; color:var(--color-primary); border:0; padding-inline:16px }
+.overview { position:relative; isolation:isolate; overflow:hidden; margin:16px 0 20px; padding:20px 24px; border-radius:18px; border:0; color:#fff; background:radial-gradient(ellipse at 92% 0%,#1278ac,transparent 56%),linear-gradient(112deg,#10234f,#204490 70%,#184080) }
+.sweep { position:absolute; height:155%; right:1%; top:-26%; z-index:-1; color:#9ceaff }
+.scan-data { width:76%; max-width:705px }
+.scan-count,.stats,.stats span { display:flex; align-items:center; gap:12px }
+.scan-count { font-weight:600; color:#dbebff }
+.scan-count strong { font-size:27px; line-height:1.2; letter-spacing:-.5px; color:white }
+.scan-count i { font-style:normal; font-size:18px; font-weight:500; color:#cadfff }
+.percent { margin-left:auto; color:#94f6fc }
+progress { width:100%; display:block; appearance:none; border:0; height:5px; border-radius:8px; overflow:hidden; background:#ffffff30; margin:13px 0 14px }
+progress::-webkit-progress-bar { background:transparent }
+progress::-webkit-progress-value { background:linear-gradient(90deg,#669dff,#70f2e4); border-radius:8px }
+progress::-moz-progress-bar { background:#70f2e4 }
+.stats { justify-content:space-between; gap:12px; font-size:13px; color:#daeaff }
+.stats span { gap:8px }
+.stats b { font-size:18px; color:white }
+.scan-note { margin-top:6px; font-size:12px; color:#c7dbfc }
+.scope b,.quotes .line b { font-size:16px }
+.tiles { gap:12px }
+.tiles button { display:grid; align-items:center; font-size:14px; grid-template-columns:1fr auto; text-align:left; border:1px solid transparent; border-radius:14px; padding:14px 16px; gap:6px }
+.tiles small { grid-column:1/-1 }
+.tiles span { font-weight:650; font-size:15px }
+.tiles button[aria-pressed=true] { border-color:var(--color-primary) }
+.holdings { margin:16px 0; color:var(--text-secondary); font-size:13px }
+.holdings button { background:var(--bg-input); border:0; border-radius:20px; padding:6px 12px; color:var(--text-primary) }
+details,.alert { background:color-mix(in srgb,#f3a637 10%,transparent); border:0; border-radius:12px; font-size:13px }
+@media(min-width:860px) {
+  .grid:not(:has(.row)) { grid-template-columns:repeat(4,minmax(0,1fr)) }
+}
+.grid { margin-top:18px; gap:12px }
+.grid section { border:0; background:var(--bg-surface); border-radius:15px; padding:15px 16px }
+.grid section>b { display:flex; align-items:center }
+.grid em { margin-left:auto; font-style:normal; font-size:16px }
+.row,.quote { border:0; border-radius:8px; background:transparent; margin:0; padding-block:12px }
+.row { margin-top:6px; background:var(--bg-card) }
+.quotes { border:0; padding:0 2px; margin-top:18px }
+.quote:not(.headings) { border-top:1px solid var(--border-default); border-radius:0 }
+.headings { background:var(--bg-input); padding-block:9px }
+.row:hover,.quote:not(.headings):hover { background:var(--color-primary-glow); box-shadow:none }
+button:focus-visible,select:focus-visible { outline:2px solid var(--color-primary); outline-offset:2px }
+@media(max-width:700px) {
+  dialog { padding:0 14px 18px; border-radius:18px }
+  header { padding:14px 0; gap:7px }
+  h2 { gap:6px; font-size:17px }
+  h2 svg { width:29px; height:29px; padding:4px }
+  button.primary { padding-inline:10px }
+  .overview { padding:15px; margin:12px 0; border-radius:15px }
+  .scan-data { width:100% }
+  .sweep { opacity:.27; right:-17% }
+  .scan-count strong { font-size:22px }
+  .stats { justify-content:space-between; gap:5px; font-size:12px }
+  .stats span { flex-direction:column-reverse; gap:0 }
+  .scan-note { font-size:11px }
+  .tiles,.grid { gap:7px }
+  .tiles button { display:flex; flex-direction:column; justify-content:center; gap:3px; padding:10px 4px; text-align:center; border-radius:12px }
+  .tiles small { font-size:11px }
+  .grid section { padding:12px }
+  .scope select { max-width:42% }
+  .searchbar button { padding-inline:9px }
   .searchbar input { font-size:13px }
-  .status small { width:100% }
 }
 </style>

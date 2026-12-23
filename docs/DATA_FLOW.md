@@ -10,10 +10,23 @@
 
 ```mermaid
 flowchart TD
-    Open["打开雷达或重新扫描"] --> Online{"行业目录与成分可用？"}
-    Online -->|是| Pool["行业成分、搜索个股、自选和持仓去重"]
-    Online -->|否| Samples["标明代表股范围，保留原选择"] --> Pool
+    Open["打开雷达"] --> Running{"已有同范围任务？"}
+    Running -->|扫描中| Progress["显示进度，关闭弹窗仍继续"]
+    Running -->|否或已完成| Restore{"同账号、同范围的结果有效？"}
+    Restore -->|是| Show
+    Restore -->|否| Online["读取当日完整名单，缺失时请求行业成分"]
+    Refresh["手动重扫、盘中到期或范围变化"] --> Online
+    Online --> Source{"有完整名单？"}
+    Source -->|当日或历史缓存| Pool["标注来源，合并行业、搜索、自选与持仓并去重"]
+    Source -->|新名单| Write["校验分页后写入 IndexedDB"] --> Pool
+    Source -->|否| Samples["标明代表股或不可用"] --> Pool
     Search["按股票名称或代码查询"] --> Pool
+    Pool --> Progress
+    Progress --> Finish{"本轮结束且范围未变？"}
+    Finish -->|有常规结果| Disk["写入本机账号快照"]
+    Finish -->|全部失败| Old["旧结果标为历史，暂停新提醒"]
+    Finish -->|切换范围| Drop["丢弃旧响应"]
+    Finish -->|临时搜索| Show
     Pool --> Cache{"公共池收盘数据有效？"}
     Cache -->|是| Check{"完整前复权日线且够 40 周？"}
     Cache -->|否| Direct["尝试腾讯主备、东财，必要时取新浪普通日线"]
@@ -34,7 +47,7 @@ flowchart TD
     Save --> Show
 ```
 
-[scan](../src/views/stock-radar.vue) 切换范围或关闭时使旧任务失效。[analyze](../src/modules/stock/radar-rules.ts) 只用完整周期，周中不会用当天价格确认周线。[useRadar](../src/modules/stock/radar-state.ts) 经本地存储封装保存 stock-radar-v1，保留最近 1000 条已读键。移除自选仍扫描持仓。无信号可在全部有效股票查看，分钟缺失不阻断日线。验证见[前端](../tests/stock-radar.test.ts)和[服务端](../server/tests/stock-radar.test.mjs)。
+[scan](../src/modules/stock/radar-scanner.ts) 切换范围时使旧任务失效。关闭弹窗不停止扫描，关闭网页后仅保留本机已写入的结果。[analyze](../src/modules/stock/radar-rules.ts) 只用完整周期，周中不会用当天价格确认周线。[useRadar](../src/modules/stock/radar-state.ts) 经本地存储封装保存 stock-radar-v1，保留最近 1000 条已读键。移除自选仍扫描持仓。无信号可在全部有效股票查看，分钟缺失不阻断日线。验证见[前端](../tests/stock-radar.test.ts)和[服务端](../server/tests/stock-radar.test.mjs)。
 
 ## 从添加基金到看到收益
 

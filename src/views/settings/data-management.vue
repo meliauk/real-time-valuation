@@ -71,6 +71,7 @@
 
 <script setup lang="ts">
 import { pauseForClear } from '@/modules/sync/sync-outbox'
+import { clearRadarCache } from '@/modules/stock/radar-cache'
 import { removeKey } from '@/shared/cache/local-storage-io'
 /**
  * 数据管理页 - 从 settings.vue 拆出的数据管理分区 + 清除确认弹窗
@@ -151,7 +152,7 @@ const clearOptions = ref<ClearOption[]>([
   {
     key: 'cache',
     label: '缓存数据',
-    desc: '估值/分时/T+2持仓涨跌/Yahoo解析等缓存（跨日自动失效，清除后重拉）',
+    desc: '估值、分时、选股雷达名单与结果等缓存，清除后重新获取',
     // 仅纯缓存键。切勿放入持仓本体（jgb_holdings/jgb_holding_actions/jgb_pending_actions）
     // 及 jgb_holdings_version：清掉版本号但保留持仓会触发 restoreHoldings 迁移分支，
     // 抹掉 addHoldingDirect 冻结的 yesterdayAmount/confirmedBaseAmount 基准，
@@ -194,12 +195,14 @@ function cancelConfirm(): void {
   pending.value = []
 }
 
-function executeClearData(): void {
+async function executeClearData() {
   if (clearing.value) return
 
   clearing.value = true
   try {
     const checkedKeys = new Set(pending.value.map(o => o.key))
+
+    if (checkedKeys.has('cache')) await clearRadarCache()
 
     // 1. 先清空内存状态：删除 localStorage 键后，后台 service loop 仍可能在
     //    刷新前的 300ms 窗口内 merge 数据回内存、再被关页兜底落盘把已删键写回。
