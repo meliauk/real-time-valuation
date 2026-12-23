@@ -83,7 +83,11 @@ async function inspect(width, height, theme) {
         if (view.getBoundingClientRect().bottom > innerHeight + 2 || document.documentElement.scrollWidth > innerWidth) errors.push('viewport')
         if (expected === '/settings') {
           const items = [...view.querySelectorAll('.entry-item')]
-          if (items.length !== 8 || new Set(items.map(el => el.offsetLeft)).size !== (desktop ? 4 : 1)) errors.push('settings grid')
+          const columns = desktop ? 4 : innerWidth >= 768 ? 2 : 1
+          const banner = view.querySelector('.settings-banner')
+          if (!banner || getComputedStyle(banner).backgroundImage === 'none') errors.push('settings background')
+          if (view.querySelector('.settings-body').firstElementChild !== view.querySelector('.entry-list')) errors.push('settings order')
+          if (items.length !== 8 || new Set(items.map(el => el.offsetLeft)).size !== columns) errors.push('settings grid')
         }
         if (expected === '/mine') {
           const entries = [...view.querySelectorAll('.entry-item')]
@@ -95,7 +99,7 @@ async function inspect(width, height, theme) {
             if (el.scrollWidth > el.clientWidth + 1) errors.push('overflow ' + el.className)
           }
         }
-        for (const el of view.querySelectorAll('.settings-body,.manage-body,.entry-item,.setting-item,.about-row,.sync-row,.auth-card,.detail-body,.desk-inner,.charity-body,.news-header,.fund-op-card')) {
+        for (const el of view.querySelectorAll('.settings-banner,.quality-panel,.settings-body,.manage-body,.entry-item,.setting-item,.about-row,.sync-row,.auth-card,.detail-body,.desk-inner,.charity-body,.news-header,.fund-op-card')) {
           if (el.clientWidth && el.scrollWidth > el.clientWidth + 3) errors.push('overflow ' + el.className)
         }
         const body = view.querySelector('.settings-body,.manage-body,.charity-body,.mine-body')

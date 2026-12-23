@@ -224,6 +224,7 @@ html.light .app-layout:has(.home-page) .bottom-nav { background:white; border:0;
   gap:18px;
 }
 .secondary-desk .app-main > :is(.settings-sub-page,.news-page,.charity-page) { width:min(900px,94%) }
+.secondary-desk .app-main > .settings-page { width:min(1780px,96%); padding:20px 0 0; gap:16px }
 .secondary-desk .app-main > .fund-detail-shell { padding:12px 0; background:transparent }
 .secondary-desk :is(.manage-header,.charity-header,.news-header,.detail-header,.section,.fund-op-card,.batch-bar,.settings-section,.is-group,.is-tip,.auth-card).glass-card {
   background:var(--paper);
@@ -301,7 +302,7 @@ html.dark :is(.settings-page,.settings-sub-page) { --text-muted:#a3b4ce }
 .pc-home .dashboard-strip.glass-card {padding:22px 26px;border-radius:16px}
 .pc-home .dashboard-strip .strip-divider {margin:15px 0}
 .pc-home .dashboard-strip .metric-cell + .metric-cell {border-left:1px solid #ffffff30;padding-left:14px}
-:is(.pc-home,.home-page) .dashboard-strip.glass-card, .mine-page .account-banner {
+:is(.pc-home,.home-page) .dashboard-strip.glass-card, .mine-page .account-banner, .settings-banner {
   --dash-strip-bg:radial-gradient(ellipse at 100% 0%,#2477bc,transparent 55%),linear-gradient(115deg,#0b2046,#153e89 74%,#1756a4);
 }
 :is(.pc-home,.home-page,.mine-page) .portfolio-wave {opacity:.34}
