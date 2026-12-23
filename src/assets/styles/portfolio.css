@@ -167,10 +167,11 @@ html.light .app-layout:has(.home-page) .bottom-nav { background:white; border:0;
 .app-main > .desk-page:is(.hub-page,.mine-page) { padding:0; overflow:auto; gap:20px }
 .desk-page .desk-bar { flex:none }
 .hub-page.desk-page .tab-switcher { display:none }
-.desk-page :is(.index-bar-pc,.hub-body) { width:min(1780px,96%); margin:0 auto }
+.desk-page :is(.index-bar-pc,.hub-body,.turnover) { width:min(1780px,96%); margin:0 auto }
 .desk-page .index-bar-pc,.desk-page .column,.desk-page .entry-item {
   background:var(--paper); border:1px solid var(--panel-line); border-radius:18px; box-shadow:var(--lift)
 }
+.hub-page.desk-page .turnover { order:1 }
 .hub-page.desk-page .index-bar-pc { height:106px; flex:none }
 .desk-page .ibp-top .ibp-header { padding:9px 18px; border:none }
 .desk-page .ibp-top .ibp-settings { top:6px; right:12px }
@@ -183,7 +184,7 @@ html.light .app-layout:has(.home-page) .bottom-nav { background:white; border:0;
 .desk-page .ibp-row .ibp-price { font-size:17px; font-weight:650 }
 .desk-page .index-bar-pc :is(.ibp-amount,.ibp-bottom,.ibp-badge) { display:none }
 .app-main .hub-page.desk-page .hub-body {
-  order:1; display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; min-height:490px; padding-bottom:20px
+  order:2; display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; min-height:490px; padding-bottom:20px
 }
 .desk-page .column { min-width:0; min-height:0; display:flex; flex-direction:column; padding:16px }
 .desk-page .column:last-child { order:-1 }

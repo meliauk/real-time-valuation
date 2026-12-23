@@ -30,6 +30,8 @@
       </button>
     </nav>
 
+    <MarketTurnover />
+
     <!-- 各面板保留状态，基金与行业仅在可见时轮询。 -->
     <div class="hub-body">
       <section class="column" :inert="!isDesktop && activeTab !== 'stocks'">
@@ -54,6 +56,7 @@
 </template>
 
 <script setup lang="ts">
+import MarketTurnover from '@/components/market/market-turnover.vue'
 import DeskHeader from '@/components/shared/desk-header.vue'
 import { useBreakpoint } from '@/composables/use-breakpoint'
 import IndexBarPC from '@/components/market/index-bar-pc.vue'

@@ -327,6 +327,27 @@ flowchart TD
 | 版本冲突 | 停止两边同时编辑。先记下各自数据。拿不准就选「保留本机」，确认云端正确后再加载 |
 | 本地存储异常、保存失败 | 先记下刚改的内容，暂时别刷新或关页。腾出空间后复核，别清除本站数据 |
 
+## F005 市场成交额
+
+```mermaid
+flowchart TD
+    Start["进入市场行情、手动刷新或盘中定时更新"] --> Fetch["并行获取腾讯与东财沪深分时"]
+    Fetch --> Match{"至少一家能对齐两市交易分钟？"}
+    Match -->|否| Quote{"同日同分钟快照有效？"}
+    Quote -->|是| Only["仅展示累计额和时间"]
+    Quote -->|否| Old["保留带延迟提示的旧记录或显示暂不可用"]
+    Match -->|是| Check{"可比的两源数据是否冲突？"}
+    Check -->|是| Warn["展示选定来源金额，暂停同期比较和预估"]
+    Check -->|否| Compare["显示来源状态，按上个交易日同分钟比较，缺基准留空"]
+    Compare --> Close{"有收盘终值？"}
+    Close -->|是| Actual["展示全天实绩"]
+    Close -->|否| History{"时间有效且至少两个完整样本？"}
+    History -->|是| Estimate["同期占比中位数推算全天，虚线显示预估"]
+    History -->|否| Skip["保留实测分时，隐藏预估"]
+```
+
+[面板](../src/components/market/market-turnover.vue)在页面失活时停止定时任务并忽略迟到结果。页面只保留当前内存记录，拒绝同日时间倒退。[loadTurnover 与 summarize](../src/modules/index/market-turnover.ts)负责来源选择和金额计算。参见[来源和边界](DATA_SOURCES.md#市场成交额)、[成功与失败用例](../tests/market-turnover.test.ts)。
+
 ## ETF 资金流与持仓估算
 
 ### F005 单只 ETF 查询
