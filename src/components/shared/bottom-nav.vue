@@ -38,7 +38,7 @@ const currentRoute = computed(() => route.path)
 const MINE_PATHS = ['/mine', '/settings', '/charity']
 
 function isActive(path: string): boolean {
-  if (path === '/') return currentRoute.value === '/'
+  if (path === '/') return currentRoute.value === '/' || currentRoute.value === '/manage'
   if (path === '/mine') {
     return MINE_PATHS.some(p => currentRoute.value === p || currentRoute.value.startsWith(p + '/'))
   }

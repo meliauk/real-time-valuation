@@ -17,14 +17,14 @@ const snapshots = new Map<string, { at: number; data: Snapshot }>()
 const compact = new Map<string, { at:number; rows:NetWorthPoint[] }>()
 
 // 共享同一份原始快照，各消费者自行提取字段，避免同一个任务键返回不同结构。
-export async function loadFundSnapshot(code: string, latestOnly = false): Promise<Snapshot | null> {
+export async function loadFundSnapshot(code: string, latestOnly = false, force = false): Promise<Snapshot | null> {
   if (!isValidFundCode(code)) return null
   const day = getBeijingTodayStr()
   const key = day + ':' + code
   const hit = snapshots.get(key)
   const now = Date.now()
-  if (hit && hit.at <= now && now - hit.at < 60_000) return hit.data
-  const recent = latestOnly && compact.get(key)
+  if (!force && hit && hit.at <= now && now - hit.at < 60_000) return hit.data
+  const recent = !force && latestOnly && compact.get(key)
   if (recent && now >= recent.at) {
     const hour = new Date(now + 28800000).getUTCHours()
     const latest = new Date(recent.rows[recent.rows.length - 1].x + 28800000).toISOString().slice(0,10)

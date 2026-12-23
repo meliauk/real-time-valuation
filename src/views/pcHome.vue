@@ -2,13 +2,13 @@
   <div class="pc-home">
     <DeskHeader>
         <SearchBar ref="searchBar" />
-        <button class="btn-refresh" :class="{ spinning: refreshing }" @click="manualRefresh" :disabled="refreshing" title="刷新估值">
+        <button class="btn-refresh" :class="{ spinning: refreshing }" @click="manualRefresh" :disabled="refreshing" title="刷新估值" :aria-busy="refreshing" :aria-label="refreshNotice || '刷新估值'">
           <svg class="refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="23 4 23 10 17 10" />
             <polyline points="1 20 1 14 7 14" />
             <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
           </svg>
-          <span class="countdown-text">{{ countdown }}s</span>
+          <span class="countdown-text">{{ refreshNotice || countdown + 's' }}</span>
         </button>
     </DeskHeader>
     <div class="desk-layout" :class="{ 'is-wide': wideList && sortedFundRows.length }">
@@ -84,7 +84,7 @@ const holdingStore = useHoldingStore()
 const settingsStore = useSettingsStore()
 const wideList = ref(false)
 const searchBar = ref<InstanceType<typeof SearchBar>>()
-const { sortedFundRows, dashboardStats, refreshData } = useFundData()
+const { sortedFundRows, dashboardStats, refreshData, refreshNow, refreshing, refreshNotice } = useFundData()
 const { maybePromptLoad } = useCloudSync()
 // 每日 17:00 后自动补推（在加载弹框处理完后再执行）
 const { maybeAutoSync } = useAutoSync()
@@ -92,7 +92,6 @@ useAutoRefresh()
 useCrossDay()
 
 // ===== 手动刷新 =====
-const refreshing = ref(false)
 const countdown = ref(settingsStore.refreshInterval)
 
 let countdownTimer: ReturnType<typeof setInterval> | null = null
@@ -111,14 +110,8 @@ function stopCountdown(): void {
 }
 
 async function manualRefresh(): Promise<void> {
-  if (refreshing.value) return
-  refreshing.value = true
-  try {
-    await refreshData()
-    countdown.value = settingsStore.refreshInterval
-  } finally {
-    refreshing.value = false
-  }
+  await refreshNow()
+  countdown.value = settingsStore.refreshInterval
 }
 
 watch(() => settingsStore.refreshInterval, () => {

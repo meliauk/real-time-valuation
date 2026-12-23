@@ -108,7 +108,20 @@ async function runRelayLoop(signal: AbortSignal): Promise<void> {
 }
 
 /** 一轮：收集 A/HK 全量 → Worker② 取数 → merge → 兜底。休市市场直接写 closed 不取数。 */
-async function tickOnce(): Promise<number> {
+let activeTick: Promise<number> | undefined
+
+// 手动刷新和轮询共享进行中的请求，避免并发写入同一批持仓行情。
+export function refreshRealtimeQuotes(): Promise<number> {
+  ensureRegistered()
+  return tickOnce()
+}
+
+function tickOnce(): Promise<number> {
+  activeTick ??= fetchQuotes().finally(() => { activeTick = undefined })
+  return activeTick
+}
+
+async function fetchQuotes(): Promise<number> {
   const store = useFundStore()
 
   // 首屏占位（幂等）：T+1（当日确认）基金 realtimeGszzl 置 0（标签「实时」），让胶囊先显示，

@@ -92,9 +92,20 @@ flowchart TD
     Add --> Fetch["补周期收益，拉取单只估值"]
     Save -->|持久字段写入失败| Block["阻止用旧记录上传"]
     Fetch -->|仍在列表且未跨日| Update["有有效数据时更新估值与分时"]
+    Add --> Manage["打开基金管理，读取看板基金行和全部持仓汇总"]
+    Manage --> Filter["名称、代码、分类筛选和排序"]
+    Filter --> Select["全选当前结果，移除不可见的选择"]
+    Select --> Action{"操作类型"}
+    Action -->|置顶或取消置顶| Pins["保存置顶顺序"]
+    Action -->|清空持仓或删除基金| Confirm{"固定目标名单后确认？"}
+    Confirm -->|取消| Filter
+    Confirm -->|清空持仓| Clear["结清对应持仓，保留自选"]
+    Confirm -->|删除基金| Delete["移除对应自选、持仓和经理提醒记录"]
 ```
 
 [useFundSearch](../src/composables/use-fund-search.ts) 用请求序号丢弃过期结果。[搜索弹窗](../src/components/search/search-dialog.vue) 的 `handleSelect` 和 `handleDirectAdd` 调用 [addFund 与 fetchValuation](../src/modules/fund/fund-store.ts)。代码保存先于行情返回。取数失败时保留自选，后续可再刷新。
+
+[管理页](../src/views/manage.vue)通过 useFundData 读取看板行与汇总。筛选、排序、选择和金额遮挡仅保留在页面内。batchClear 和 batchDelete 在确认前固定名单，单只清空和删除也需确认。
 
 **核对**　同一代码添加两次应只出现一行。模拟本地写入失败时，旧自选不能上传为新快照。见[去重和落盘失败用例](../tests/sync-v210.test.ts)。
 
@@ -102,18 +113,27 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Trigger["启动、手动或定时批量刷新"] --> Fetch["并行请求盘中估算、基金类型与正式净值"]
+    Manual["首页手动刷新"] --> Wait["等待当前批次结束，合并重复点击"]
+    Manual --> Quotes["共享或启动沪深和港股持仓报价请求"]
+    Quotes --> Recompute["按交易日合并行情并重算实时估算"]
+    Wait --> Force["跳过天天基金本地快照缓存"]
+    Force --> Fetch
+    Trigger["启动或定时刷新，复用当前批次和有效缓存"] --> Fetch["并行请求盘中估算、基金类型与正式净值"]
     Fetch --> Date{"正式净值达到确认日？"}
     Date -->|是| Confirm["按所属日标为已确认，单独标记缺涨幅"]
     Date -->|否| Available{"有目标日估算或历史净值？"}
     Available -->|否| Skip["该代码无新结果"]
     Available -->|是| Estimate["保留估算状态，历史净值供参考"]
-    Estimate --> Guard{"跨日、已删除或确认日期倒退？"}
+    Estimate --> Guard{"跨日、已删除、估算时间或确认日期倒退？"}
     Confirm --> Guard
     Guard -->|是| Discard["跳过该响应"]
     Guard -->|否| Merge["更新估值表，保护仍有效的确认值"]
     Merge --> Cache["整批结束保存刷新成功的缓存"]
     Cache --> Next["触发计划检查与持仓结算"]
+    Skip --> Keep["无可用结果时保留已有同日数据"]
+    Keep --> Feedback["手动刷新按整批结果提示成功、部分刷新或失败"]
+    Next --> Feedback
+    Discard --> Feedback
 ```
 
 - [getFundValuation 与 mergeLsjzConfirmation](../src/modules/fund/valuation/fund-valuation-merge.ts) 按基金日历判断。T+1 要求所属日等于目标日，非交易日回看上一交易日。T+2 接受不早于上一交易日的正式净值。估算时间戳必须匹配目标日。

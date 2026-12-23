@@ -42,6 +42,7 @@ export async function getFundValuation(
   getFundType: FundTypeResolver,
   localRate?: (code: string) => number | undefined,
   prefetched?: Promise<LsjzRealData | null>,
+  force = false,
 ): Promise<FundValuation | null> {
   if (!isValidFundCode(fundCode)) return null
 
@@ -49,7 +50,7 @@ export async function getFundValuation(
   const estimateTask = fetchFundgz(fundCode).catch(() => null)
   const checked = requiresCheck(fundCode) ? verifiedWindow(fundCode) : null
   const [lsjzResult, typeAndName] = await Promise.all([
-    checked ? checked.then(x=>x.latest) : confirmedNav(fundCode, fetchLsjzRealData(fundCode), undefined, prefetched),
+    checked ? checked.then(x=>x.latest) : confirmedNav(fundCode, fetchLsjzRealData(fundCode, force), undefined, prefetched),
     getFundType(fundCode),
   ])
   const delayDays = detectDelayDays(typeAndName.fundType)
@@ -84,6 +85,11 @@ export async function getFundValuation(
         jzrq: lsjzResult?.jzrq ?? '',
         isEstimated: true,
       }
+  // 强制回源失败时，新浪估算值不能充当正式净值。
+  if (force && !lsjzResult && gzResult) {
+    result.dwjz = 0
+    result.jzrq = ''
+  }
   result.delayDays = delayDays
   if (checked) {
     const info = await checked
@@ -191,6 +197,7 @@ export async function batchGetValuation(
   getFundType: FundTypeResolver,
   onValue?: (code: string, value: FundValuation) => void,
   localRate?: (code: string) => number | undefined,
+  force = false,
 ): Promise<Map<string, FundValuation>> {
   const result = new Map<string, FundValuation>()
   if (fundCodes.length === 0) return result
@@ -202,7 +209,7 @@ export async function batchGetValuation(
   async function consume(): Promise<void> {
     while (cursor < codes.length) {
       const code = codes[cursor++]
-      const valuation = await getFundValuation(code, getFundType, localRate, lookup(code)).catch(() => null)
+      const valuation = await getFundValuation(code, getFundType, localRate, lookup(code), force).catch(() => null)
       if (!valuation) continue
       result.set(code, valuation)
       onValue?.(code, valuation)

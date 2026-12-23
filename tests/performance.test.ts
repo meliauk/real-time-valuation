@@ -79,6 +79,58 @@ it('净值与详情并发只下载一次，其他基金字段独立', async () =
   await loadFundSnapshot('000901')
   expect(append).toHaveBeenCalledTimes(3)
 })
+it('手动刷新跳过完整与精简净值缓存，自动刷新复用新结果', async () => {
+  const code = '000933'
+  const resolve = async () => ({ fundType: '混合型', fundName: code })
+  const before = append.mock.calls.length
+  await batchGetValuation([code], resolve)
+  for (const interval of [1000, 61000]) {
+    vi.advanceTimersByTime(interval)
+    const calls = append.mock.calls.length
+    await batchGetValuation([code], resolve)
+    expect(append.mock.calls.length).toBe(calls)
+    await batchGetValuation([code], resolve, undefined, undefined, true)
+    expect(append.mock.calls.length).toBe(calls + 1)
+  }
+  expect(append.mock.calls.length - before).toBe(3)
+})
+
+it('手动刷新仅获取到盘中估算时，不把估算写成正式净值', async () => {
+  append.mockImplementationOnce(script => script.onerror!(new Event('error')))
+  const values = await batchGetValuation(['000935'], async () => ({
+    fundType: '混合型', fundName: '样本',
+  }), undefined, undefined, true)
+  expect(values.get('000935')).toMatchObject({ isEstimated: true, gz: 1.2, dwjz: 0, jzrq: '' })
+})
+
+it('自动刷新途中手动点击只追加一轮，前一轮失败也继续执行', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
+  const { createPinia, setActivePinia } = await import('pinia')
+  setActivePinia(createPinia())
+  const { useFundStore } = await import('@/modules/fund/fund-store')
+  const store = useFundStore()
+  store.fundCodes = ['000934']
+  const merge = await import('@/modules/fund/valuation/fund-valuation-merge')
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const batch = vi.spyOn(merge, 'batchGetValuation')
+    .mockImplementationOnce(async () => { await pending; throw Error('offline') })
+    .mockResolvedValue(new Map())
+  try {
+    const auto = store.refreshAllValuations()
+    const first = store.refreshAllValuations(true)
+    const second = store.refreshAllValuations(true)
+    expect(batch).toHaveBeenCalledTimes(1)
+    finish()
+    await Promise.all([auto, first, second])
+    expect(batch.mock.calls.map(call => call[4])).toEqual([false, true])
+    await store.refreshAllValuations()
+    expect(batch).toHaveBeenCalledTimes(3)
+  } finally {
+    batch.mockRestore()
+  }
+})
+
 it('代码不符时丢弃且允许重试', async () => {
   append.mockImplementationOnce(script => {
     Object.assign(window, { fS_code: '000999' })

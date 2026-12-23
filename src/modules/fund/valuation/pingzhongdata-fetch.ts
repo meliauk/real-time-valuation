@@ -51,10 +51,10 @@ interface PingzhongTrendPoint {
  * @param fundCode 基金代码
  * @returns 最近净值+涨跌，失败返回 null
  */
-export async function fetchPingzhongNavData(fundCode: string): Promise<LsjzRealData | null> {
+export async function fetchPingzhongNavData(fundCode: string, force = false): Promise<LsjzRealData | null> {
   if (!isValidFundCode(fundCode)) return null
 
-  const rows = await fetchPingzhongTrend(fundCode, true)
+  const rows = await fetchPingzhongTrend(fundCode, true, force)
   if (!rows || rows.length === 0) return null
 
   const latest = rows[rows.length - 1]
@@ -81,10 +81,10 @@ const trendCache = new WeakMap<PingzhongTrendPoint[], LsjzRow[]>()
  * @param fundCode 基金代码
  * @returns 升序净值行数组，取数失败返回 null
  */
-export async function fetchPingzhongTrend(fundCode: string, latestOnly = false): Promise<LsjzRow[] | null> {
+export async function fetchPingzhongTrend(fundCode: string, latestOnly = false, force = false): Promise<LsjzRow[] | null> {
   if (!isValidFundCode(fundCode)) return null
 
-  const snapshot = await loadFundSnapshot(fundCode, latestOnly)
+  const snapshot = await loadFundSnapshot(fundCode, latestOnly, force)
   const trend = snapshot?.netWorthData
   if (!trend?.length) return null
   const hit = trendCache.get(trend)

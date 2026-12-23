@@ -906,29 +906,50 @@ export const useFundStore = defineStore('fund', () => {
     if (estimate && estimate.coverage >= 60) return estimate.rate
   }
 
+  let activeRefresh: Promise<number> | undefined
+  let manualRefresh: Promise<number> | undefined
+
+  // 自动刷新共享当前批次。手动点击若遇到旧批次，等它结束后再取一次，避免旧响应回写。
+  function refreshAllValuations(force = false): Promise<number> {
+    if (manualRefresh) return manualRefresh
+    if (!force) {
+      activeRefresh ??= runRefresh(false).finally(() => { activeRefresh = undefined })
+      return activeRefresh
+    }
+    manualRefresh = Promise.resolve(activeRefresh)
+      .then(() => runRefresh(true))
+      .finally(() => { manualRefresh = undefined })
+    return manualRefresh
+  }
+
   // 单只估值到达即可显示，整批结束后统一结算。
-  async function refreshAllValuations(): Promise<void> {
-    if (refreshStatus.value === RefreshStatus.Loading) return
-    if (fundCodes.value.length === 0) return
+  async function runRefresh(force: boolean): Promise<number> {
+    if (fundCodes.value.length === 0) return 0
 
     refreshStatus.value = RefreshStatus.Loading
     try {
       const intradayUpdates: Record<string, IntradayPoint[]> = {}
       const refreshedCodes = new Set<string>()
       const day = getTodayStr()
+      const missingEstimates = new Set<string>()
       let published = 0
       let lastPaint = 0
       await batchGetValuation([...fundCodes.value], getFundType, (code, valuation) => {
         if (day !== getTodayStr() || !fundCodes.value.includes(code)) return
-        refreshedCodes.add(code)
         const existing = valuationMap.value.get(code)
         // existing 的确认信息是否仍属当日。跨日后昨日确认值必须失去继承权，
         // 否则下面两个防闪烁分支会把昨日 gszzl/jzrq 搬到今天并逐轮自我延续。
         const existingFresh = isConfirmationFresh(existing)
         if (existing?.navVersion && valuation.navVersion && existing.navVersion>valuation.navVersion) return
         if (existing && !existing.isEstimated && existing.jzrq && valuation.jzrq && existing.jzrq > valuation.jzrq && !valuation.isEstimated) {
-          refreshedCodes.delete(code)
           return
+        }
+        if (existing?.isEstimated && valuation.isEstimated && existing.gztime && valuation.gztime
+            && existing.gztime > valuation.gztime && existing.gztime.startsWith(day)) return
+        refreshedCodes.add(code)
+        // 仅取得历史净值时，后续保留的旧估算不能算作本轮成功。
+        if (valuation.delayDays === 1 && valuation.isEstimated && valuation.rateMissing && !existingFresh) {
+          missingEstimates.add(code)
         }
         // 已有确认值，新值反而是估算 → 继承确认状态字段、保留盘中 gz/gztime 供走势图重算
         //   （不论 T+1/T+2，已确认最高优：不被盘中估算覆盖 isEstimated/confirmedGszzl/gszzl/jzrq）。
@@ -971,6 +992,14 @@ export const useFundStore = defineStore('fund', () => {
             valuation.rateSource = undefined
             valuation.gz = 0
           }
+        }
+        // 仅估算源成功时沿用已有的披露日期和净值，不覆盖核验结果。
+        if (force && existing && valuation.isEstimated && !valuation.verification && !valuation.jzrq && existing.jzrq) {
+          valuation.dwjz = existing.dwjz
+          valuation.jzrq = existing.jzrq
+          valuation.prevConfirmedNav = existing.prevConfirmedNav
+          valuation.prevConfirmedGszzl = existing.prevConfirmedGszzl
+          valuation.confirmedGszzl = existing.confirmedGszzl
         }
         // 保留 realtime 字段（防主刷新抹掉 loop 写入的实时值）。T+1/T+2 均需保留：
         // batchGetValuation 结果不带 realtime 字段，不加宽门控会盘中抹掉 T+1 实时胶囊。
@@ -1021,14 +1050,15 @@ export const useFundStore = defineStore('fund', () => {
             }
           }
         }
-      }, currentPortfolioRate)
+      }, currentPortfolioRate, force)
       if (day !== getTodayStr()) {
         refreshStatus.value = RefreshStatus.Failed
-        return
+        return 0
       }
       for (const code of refreshedCodes) {
         if (!fundCodes.value.includes(code)) {
           refreshedCodes.delete(code)
+          missingEstimates.delete(code)
           delete intradayUpdates[code]
         }
       }
@@ -1061,7 +1091,7 @@ export const useFundStore = defineStore('fund', () => {
       }
       if (!refreshedCodes.size) {
         refreshStatus.value = RefreshStatus.Failed
-        return
+        return 0
       }
       refreshStatus.value = RefreshStatus.Success
       lastRefreshTime.value = Date.now()
@@ -1103,10 +1133,10 @@ export const useFundStore = defineStore('fund', () => {
       holdingStore.syncYesterdayAmounts(valuationMap.value)
       void holdingStore.replayGappedHoldings(valuationMap.value).catch(() => { /* 静默 */ })
 
-      // T+2 推算 + 实时预估交给已启动的 service loop（bootstrap 已启动则自动跑）
-      // 若 loop 未启动，UI 刷新后 T+2 gszzl 暂为推算值，loop 启动后补全
+      return refreshedCodes.size - missingEstimates.size
     } catch {
       refreshStatus.value = RefreshStatus.Failed
+      return 0
     }
   }
 

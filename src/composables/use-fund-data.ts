@@ -5,7 +5,8 @@
  * 今日收益/持有金额/累计收益 三者由 holding-store 涨跌幅驱动模型算出（见 holding-store 方案甲）。
  */
 
-import { computed } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, ref } from 'vue'
+import { refreshRealtimeQuotes } from '@/modules/fund/services/em-realtime-service'
 import { useFundStore } from '@/modules/fund/fund-store'
 import { useHoldingStore } from '@/modules/holding/holding-store'
 import { useSettingsStore } from '@/modules/settings/settings-store'
@@ -216,5 +217,34 @@ export function useFundData() {
     await fundStore.refreshAllValuations()
   }
 
-  return { fundRows, sortedFundRows, dashboardStats, refreshData, fundStore, holdingStore }
+  const refreshing = ref(false)
+  const refreshNotice = ref('')
+  let timer: ReturnType<typeof setTimeout> | undefined
+  if (getCurrentScope()) onScopeDispose(() => clearTimeout(timer))
+
+  async function refreshNow(): Promise<void> {
+    if (refreshing.value) return
+    clearTimeout(timer)
+    refreshing.value = true
+    refreshNotice.value = '刷新中'
+    try {
+      const total = fundStore.fundCodes.length
+      if (!total) {
+        refreshNotice.value = '暂无基金'
+        return
+      }
+      const [received] = await Promise.all([
+        fundStore.refreshAllValuations(true),
+        refreshRealtimeQuotes().catch(() => 0),
+      ])
+      refreshNotice.value = received === 0 ? '刷新失败' : received < total ? '部分刷新' : '已刷新'
+    } catch {
+      refreshNotice.value = '刷新失败'
+    } finally {
+      refreshing.value = false
+      timer = setTimeout(() => { refreshNotice.value = '' }, 2500)
+    }
+  }
+
+  return { fundRows, sortedFundRows, dashboardStats, refreshData, refreshNow, refreshing, refreshNotice, fundStore, holdingStore }
 }

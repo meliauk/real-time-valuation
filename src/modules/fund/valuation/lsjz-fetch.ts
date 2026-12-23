@@ -18,6 +18,6 @@ export type { LsjzRealData }
  * @param fundCode 基金代码
  * @returns 最近净值+涨跌，失败返回 null
  */
-export async function fetchLsjzRealData(fundCode: string): Promise<LsjzRealData | null> {
-  return fetchPingzhongNavData(fundCode)
+export async function fetchLsjzRealData(fundCode: string, force = false): Promise<LsjzRealData | null> {
+  return fetchPingzhongNavData(fundCode, force)
 }

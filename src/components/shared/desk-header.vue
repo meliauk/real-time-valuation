@@ -3,7 +3,7 @@
       <div class="desk-inner">
         <FundBrand />
         <nav>
-          <router-link to="/pc">基金看板</router-link>
+          <router-link to="/pc" :class="{ 'router-link-active': $route.path==='/manage' }">基金看板</router-link>
           <router-link to="/market">市场行情</router-link>
           <router-link to="/mine" :class="{ 'router-link-active': $route.path.startsWith('/settings') }">个人中心</router-link>
         </nav>
