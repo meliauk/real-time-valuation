@@ -1,56 +1,57 @@
 <template>
   <SettingsLayout title="数据管理">
-    <!-- 云端同步：手动一键上传 + 每日 17:00 后自动补推状态 -->
-    <SettingsSection title="云端同步">
-      <div class="sync-zone">
-        <div class="sync-info">
-          <span class="sync-row">
-            <span class="sync-label">账号</span>
-            <span class="sync-value">{{ userName || '未登录' }}</span>
-          </span>
-          <span class="sync-row">
-            <span class="sync-label">上次同步</span>
-            <span class="sync-value">{{ lastSyncText }}</span>
-          </span>
-          <span class="sync-row">
-            <span class="sync-label">同步状态</span>
-            <span class="sync-value" :class="{ 'is-ok': syncedToday }">{{ syncState || (syncedToday ? '已同步' : '未同步') }}</span>
-          </span>
-        </div>
-        <button class="btn-sync" :disabled="syncing || !userName" @click="handleManualSync">
-          {{ syncing ? '同步中...' : '立即同步到云端' }}
-        </button>
-        <span class="sync-hint">自选和持仓变更后自动同步，离线时保留在本机。其他设备已更新时会暂停上传，点手动同步选择保留本机或加载云端。</span>
-      </div>
-    </SettingsSection>
-
-    <SettingsSection title="数据管理" danger>
-      <div class="danger-zone">
-        <div class="danger-zone-header">
-          <span class="danger-zone-desc">点击对应数据类型即可清除该项数据，或点底部「全部清除」一键清空。清除后应用将自动刷新，此操作不可撤销。</span>
-        </div>
-        <div class="clear-options">
-          <button
-            v-for="opt in clearOptions"
-            :key="opt.key"
-            class="clear-option"
-            :disabled="clearing"
-            @click="askClear([opt])"
-          >
-            <span class="clear-option-content">
-              <span class="clear-option-label">{{ opt.label }}</span>
-              <span class="clear-option-desc">{{ opt.desc }}</span>
+    <div class="data-panels">
+      <SettingsSection title="云端同步">
+        <div class="sync-zone">
+          <div class="sync-info">
+            <span class="sync-row">
+              <span class="sync-label">账号</span>
+              <span class="sync-value">{{ userName || '未登录' }}</span>
             </span>
-            <svg class="clear-option-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
+            <span class="sync-row">
+              <span class="sync-label">上次同步</span>
+              <span class="sync-value">{{ lastSyncText }}</span>
+            </span>
+            <span class="sync-row">
+              <span class="sync-label">同步状态</span>
+              <span class="sync-value" :class="{ 'is-ok': syncedToday }">{{ syncState || (syncedToday ? '已同步' : '未同步') }}</span>
+            </span>
+          </div>
+          <button class="btn-sync" :disabled="syncing || !userName" @click="handleManualSync">
+            {{ syncing ? '同步中...' : '立即同步到云端' }}
+          </button>
+          <span class="sync-hint">自选和持仓变更后自动同步，离线时保留在本机。其他设备已更新时会暂停上传，点手动同步选择保留本机或加载云端。</span>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection title="清除本机数据" danger>
+        <div class="danger-zone">
+          <div class="danger-zone-header">
+            <span class="danger-zone-desc">选择要清除的数据，确认后应用将自动刷新。此操作不可撤销。</span>
+          </div>
+          <div class="clear-options">
+            <button
+              v-for="opt in clearOptions"
+              :key="opt.key"
+              class="clear-option"
+              :disabled="clearing"
+              @click="askClear([opt])"
+            >
+              <span class="clear-option-content">
+                <span class="clear-option-label">{{ opt.label }}</span>
+                <span class="clear-option-desc">{{ opt.desc }}</span>
+              </span>
+              <svg class="clear-option-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+          </div>
+          <button class="btn-danger" @click="askClear(clearOptions)" :disabled="clearing">
+            {{ clearing ? '清除中...' : '全部清除' }}
           </button>
         </div>
-        <button class="btn-danger" @click="askClear(clearOptions)" :disabled="clearing">
-          {{ clearing ? '清除中...' : '全部清除' }}
-        </button>
-      </div>
-    </SettingsSection>
+      </SettingsSection>
+    </div>
     <template #overlay>
       <ConfirmModal
         :visible="showConfirmModal"
@@ -249,6 +250,28 @@ function executeClearData(): void {
 </script>
 
 <style scoped>
+.data-panels {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 1024px) {
+  .data-panels { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .danger-zone .clear-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .clear-options .clear-option {
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    padding: 16px;
+  }
+  .data-panels .sync-row { flex-wrap: wrap; font-size: 14px; }
+  .data-panels :is(.sync-hint,.danger-zone-desc,.clear-option-desc) { font-size: 13px; }
+  .danger-zone .btn-danger { align-self: flex-end; }
+}
 /* === 云端同步 === */
 .sync-zone {
   display: flex;
@@ -343,9 +366,10 @@ function executeClearData(): void {
   transition: background var(--transition-fast);
   font-family: inherit;
 }
-.clear-options .clear-option:first-child {
-  border-top: none;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
+@media (max-width: 1023px) {
+  .clear-option:first-child {
+    border-top: none;
+  }
 }
 .clear-option:hover:not(:disabled) {
   background: var(--bg-card-hover);
@@ -385,7 +409,6 @@ function executeClearData(): void {
   transform: translateX(2px);
   opacity: 1;
 }
-/* 全部清除按钮：实心醒目，居中铺开 */
 .btn-danger {
   padding: 9px 16px;
   border-radius: var(--radius-md);

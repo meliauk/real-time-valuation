@@ -215,7 +215,6 @@ html.light .app-layout:has(.home-page) .bottom-nav { background:white; border:0;
 /* 独立页面复用看板导航，主体高度由根布局分配。 */
 .secondary-desk > .desk-bar { width:100%; flex:none }
 .desk-inner .desk-settings { width:40px; justify-content:center; flex:none }
-.desk-inner .desk-settings.selected { background:var(--color-primary-glow); color:var(--color-primary) }
 .secondary-desk .app-main > :is(.settings-page,.settings-sub-page,.manage-page,.charity-page,.news-page,.fund-detail-shell) {
   height:100%;
   width:min(1140px,94%);
@@ -223,8 +222,8 @@ html.light .app-layout:has(.home-page) .bottom-nav { background:white; border:0;
   padding:24px 0;
   gap:18px;
 }
-.secondary-desk .app-main > :is(.settings-sub-page,.news-page,.charity-page) { width:min(900px,94%) }
-.secondary-desk .app-main > .settings-page { width:min(1780px,96%); padding:20px 0 0; gap:16px }
+.secondary-desk .app-main > :is(.news-page,.charity-page) { width:min(900px,94%) }
+.secondary-desk .app-main > :is(.settings-page,.settings-sub-page) { width:min(1780px,96%); padding:20px 0 0; gap:16px }
 .secondary-desk .app-main > .fund-detail-shell { padding:12px 0; background:transparent }
 .secondary-desk :is(.manage-header,.charity-header,.news-header,.detail-header,.section,.fund-op-card,.batch-bar,.settings-section,.is-group,.is-tip,.auth-card).glass-card {
   background:var(--paper);

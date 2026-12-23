@@ -1,7 +1,7 @@
 <template>
   <div :class="overview ? 'settings-page' : 'settings-sub-page'">
-    <header class="settings-header settings-banner">
-      <svg class="portfolio-wave" viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true">
+    <header class="settings-header" :class="{ 'settings-banner': overview }">
+      <svg v-if="overview" class="portfolio-wave" viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true">
         <path v-for="i in 38" :key="i" :d="`M0 ${115+i*2} C185 ${140-i*4} 230 ${-30+i*6} 364 ${70+i*1.6} S514 ${45-i*3} 620 ${-12+i*4}`" />
       </svg>
       <button class="back-btn" type="button" @click="back">
@@ -11,9 +11,7 @@
         返回
       </button>
       <h1 class="page-title">{{ title }}</h1>
-      <slot name="action">
-        <RouterLink class="all-settings" to="/settings">全部设置</RouterLink>
-      </slot>
+      <slot name="action" />
     </header>
     <div class="settings-body">
       <slot />
@@ -49,7 +47,7 @@ function back() {
   overflow-y: auto;
   padding-bottom: 16px;
 }
-.settings-page .settings-banner, .settings-sub-page .settings-banner {
+.settings-page .settings-banner {
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -70,7 +68,7 @@ function back() {
   font-weight: 700;
   text-align: left;
 }
-.settings-banner :deep(:is(.back-btn,.reset-icon-btn,.all-settings)) {
+.settings-banner :deep(:is(.back-btn,.reset-icon-btn)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -85,12 +83,12 @@ function back() {
   text-decoration: none;
   cursor: pointer;
 }
-.settings-banner :deep(:is(.back-btn,.reset-icon-btn,.all-settings):hover) { background: #e0ecff; color: #102b5e }
+.settings-banner :deep(:is(.back-btn,.reset-icon-btn):hover) { background: #e0ecff; color: #102b5e }
 .settings-banner :deep(:is(button,a):focus-visible) { outline: 2px solid white; outline-offset: 3px }
 @media (max-width: 767px) {
-  .settings-page .settings-banner, .settings-sub-page .settings-banner { padding: 10px; gap: 6px; border-radius: 14px }
+  .settings-page .settings-banner { padding: 10px; gap: 6px; border-radius: 14px }
   .settings-banner h1.page-title { text-align: center; font-size: 17px }
-  .settings-banner :deep(:is(.back-btn,.reset-icon-btn,.all-settings)) { min-height: 44px; padding: 0 8px; font-size: 12px; gap: 2px }
+  .settings-banner :deep(:is(.back-btn,.reset-icon-btn)) { min-height: 44px; padding: 0 8px; font-size: 12px; gap: 2px }
   .settings-banner :deep(.reset-icon-btn svg) { display: none }
 }
 </style>

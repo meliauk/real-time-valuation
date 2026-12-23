@@ -164,7 +164,6 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
   flex-shrink: 0;
 }
 .settings-sub-page .back-btn {
@@ -190,10 +189,7 @@
   font-size: var(--font-lg);
   font-weight: 700;
   color: var(--text-primary);
-  text-align: center;
-}
-.settings-sub-page .header-placeholder {
-  width: 60px;
+  text-align: left;
 }
 .settings-sub-page .settings-body {
   flex: 1;
@@ -203,7 +199,6 @@
 }
 @media (max-width: 767px) {
   .settings-sub-page { padding: var(--spacing-sm); }
-  .settings-sub-page .settings-header { padding: var(--spacing-sm) var(--spacing-md); }
 }
 
 .settings-sub-page .settings-body {
@@ -218,14 +213,6 @@
 .settings-sub-page .switch:focus-within .switch-slider { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .settings-sub-page .theme-btn { min-height: 40px; }
 @media (min-width: 1024px) {
-  .secondary-desk .settings-sub-page .settings-header.glass-card {
-    background: transparent;
-    padding: 0;
-    box-shadow: none;
-    border: none;
-    backdrop-filter: none;
-    gap: 18px;
-  }
   .secondary-desk .settings-header .page-title { font-size: 24px; text-align: left; }
   .secondary-desk .settings-header .back-btn { background: var(--paper); min-height: 36px; font-size: 14px; }
   .settings-body .setting-item { min-height: 84px; padding: 16px 0; }
@@ -234,7 +221,6 @@
   .settings-body .select-input { min-height: 40px; min-width: 136px; }
 }
 @media (max-width: 480px) {
-  .settings-sub-page .settings-header { padding: 4px 10px; }
   .settings-sub-page .setting-item { gap: 10px; }
   .settings-sub-page .setting-item:has(.theme-switch) { flex-wrap: wrap; }
   .settings-sub-page .theme-btn { min-height: 44px; }
