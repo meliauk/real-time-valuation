@@ -21,6 +21,7 @@
         <ArrowRight class="entry-arrow" width="16" height="16" aria-hidden="true" />
       </RouterLink>
     </nav>
+    <AdminUsers v-if="canListUsers" />
     <DataQuality />
     <template #overlay>
       <ConfirmModal
@@ -38,6 +39,8 @@
 </template>
 
 <script setup lang="ts">
+import { canListUsers } from '@/composables/use-presence'
+import AdminUsers from './settings/admin-users.vue'
 import DataQuality from './settings/data-quality.vue'
 import { ref } from 'vue'
 import { Monitor, TrendCharts, DataLine, Reading, Grid, Histogram, Coin, InfoFilled, ArrowRight } from '@element-plus/icons-vue'

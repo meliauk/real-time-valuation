@@ -278,6 +278,29 @@ flowchart TD
 
 </details>
 
+## F010 用户管理
+
+```mermaid
+flowchart TD
+    Tab["登录页签在前台"] -->|每分钟| Heartbeat["服务端验证当前会话"]
+    Heartbeat -->|无效| Hidden["隐藏面板"]
+    Heartbeat -->|有效| Mark["Redis 按账号更新最近活跃时间，故障时跳过写入"]
+    Mark --> Owner{"指定项目且已验证邮箱匹配？"}
+    Owner -->|否| Hidden
+    Owner -->|是| Panel["设置页请求一页账号"]
+    Panel --> Check{"服务端再次核验会话和权限"}
+    Check -->|拒绝| Hidden
+    Check -->|通过| List["Supabase Auth 分页和总数"]
+    List -->|失败| Retry["提示稍后重试"]
+    List -->|成功| Status{"Redis 可用？"}
+    Status -->|是| Count["统计近两分钟活跃账号并标记本页状态"]
+    Status -->|否| Unknown["在线人数与状态未知"]
+    Count --> Show["返回脱敏列表与统计"]
+    Unknown --> Show
+```
+
+[usePresence](../src/composables/use-presence.ts)在隐藏时暂停上报。[registerUsers](../server/src/admin-users.ts)按服务端时间清理过期成员，空闲键 120 秒自动过期。按账号 ID 去重，游客不写入。接口禁用缓存，账号页只读。成功和拒绝用例见[权限测试](../server/tests/admin-users.test.mjs)。
+
 ## 换设备时数据怎么走
 
 ### F004 换设备加载

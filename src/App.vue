@@ -56,8 +56,10 @@
 </template>
 
 <script setup lang="ts">
+import { usePresence } from '@/composables/use-presence'
 import { resumeSync } from '@/modules/sync/sync-outbox'
 import { onScopeDispose } from 'vue'
+usePresence()
 resumeSync()
 window.addEventListener('online', resumeSync)
 onScopeDispose(() => window.removeEventListener('online', resumeSync))

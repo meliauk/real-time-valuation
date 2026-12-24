@@ -103,6 +103,7 @@ export async function tokenFor(email: string) {
 export async function signOut() {
   const s = session()
   sessionStorage.removeItem(SESSION_KEY)
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('fund:logout'))
   sessionStorage.removeItem('fund:asked')
   if (s) await request('/auth/v1/logout?scope=local', {}, s.access).catch(() => null)
 }
@@ -142,11 +143,17 @@ interface SyncResult {
 
 export const currentRevision = () => pageVersion
 
-async function saveSnapshot(expected: number, payload: unknown, token: string, ticket?: string) {
+export function accountApiOrigin() {
   const origin = String(import.meta.env.VITE_SYNC_API_URL ?? (import.meta.env.PROD ? 'https://fund-api.v0710.top' : '')).replace(/\/$/, '')
-  if (!origin) return request('/rest/v1/rpc/save_snapshot', { expected, payload }, token)
+  if (!origin) return ''
   const url = new URL(origin)
   if (url.origin !== origin || (url.protocol !== 'https:' && url.hostname !== '127.0.0.1')) throw Error()
+  return origin
+}
+
+async function saveSnapshot(expected: number, payload: unknown, token: string, ticket?: string) {
+  const origin = accountApiOrigin()
+  if (!origin) return request('/rest/v1/rpc/save_snapshot', { expected, payload }, token)
   if (ticket && /^[a-f0-9]{64}$/.test(ticket)) {
     const receipt = await fetch(origin + '/api/v1/sync/' + ticket, {
       method: 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000),
