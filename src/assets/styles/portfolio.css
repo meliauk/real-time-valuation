@@ -72,7 +72,20 @@ html.light :is(.home-page,.pc-home,.desk-page) {
 .desk-sector .sector-full-page .error-banner:has(+ .sector-body .empty-text) { display:none }
 .desk-sector .sector-full-page .empty-text {padding:15px;line-height:1.7}
 .book-head { padding:0 24px; height:68px; display:flex; flex-shrink:0; gap:18px; align-items:center; border-bottom:1px solid var(--panel-line) }
-.book-head h2 {margin-right:auto; display:flex; align-items:center; gap:10px}
+.book-title { display:flex; align-items:center; gap:12px; margin-right:auto }
+.book-head h2 { display:flex; align-items:center; gap:10px; white-space:nowrap }
+.book-head .refresh-summary {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  column-gap:10px;
+  color:var(--text-muted);
+  font-size:12px;
+  line-height:16px;
+  font-variant-numeric:tabular-nums;
+}
+.refresh-summary span { white-space:nowrap }
+.refresh-summary span + span { color:var(--text-secondary) }
 .book-head small,.desk-side .ibp-header .ibp-count { background:var(--bg-elevated); border-radius:7px; padding:3px 8px; font:600 12px Arial; color:var(--text-secondary) }
 .book-head a {color:var(--text-secondary); font-size:14px;text-decoration:none}
 .book-head a:hover {color:var(--color-primary)}
@@ -309,6 +322,9 @@ html.dark :is(.settings-page,.settings-sub-page) { --text-muted:#a3b4ce }
 :is(.pc-home,.home-page) .fund-card {content-visibility:auto;contain-intrinsic-size:auto 136px}
 @media(max-width:1023px) {
   .app-layout .home-page .book-head {gap:8px;padding:0 3px;height:40px}
+  .home-page .book-title {gap:8px;flex:1;min-width:0}
+  .home-page .book-head .sync-pill {max-width:22%}
+  .home-page .book-head .refresh-summary {font-size:11px;column-gap:6px}
   .home-page .book-head h2 {font-size:16px;gap:6px}
   .home-page .book-head small {padding:3px 6px}
   .home-page .book-head a:not(.sync-pill) {display:flex;align-items:center;min-height:44px}
@@ -317,7 +333,9 @@ html.dark :is(.settings-page,.settings-sub-page) { --text-muted:#a3b4ce }
   .app-layout .bottom-nav {box-shadow:0 -4px 20px #12305609;border-top:1px solid var(--border-default)}
 }
 @media(max-width:360px) {
-  .app-layout .home-page .book-head .sync-pill {font-size:11px;padding:3px 5px}
+  .app-layout .home-page .book-head .sync-pill {font-size:11px;padding:3px 5px;max-width:18%}
+  .app-layout .home-page .book-head {gap:5px}
+  .home-page .book-title {gap:6px}
 }
 
 @media (min-width:1024px) {

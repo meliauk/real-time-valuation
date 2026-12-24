@@ -76,10 +76,13 @@ export function useAutoRefresh() {
   const lastRefresh = computed(() => {
     void minute.value
     const { finishedAt, received, total } = funds.lastBatch
-    if (!finishedAt) return ''
+    if (!finishedAt) return null
     const time = dayjs(finishedAt).utcOffset(8)
     const format = time.isSame(beijingNow(), 'day') ? 'HH:mm:ss' : 'MM-DD HH:mm'
-    return '刷新 ' + time.format(format) + (received < total ? ' · 获取 ' + received + '/' + total : '')
+    return {
+      time: time.format(format),
+      partial: received < total ? '获取 ' + received + '/' + total : '',
+    }
   })
   return { label, progressText, lastRefresh }
 }

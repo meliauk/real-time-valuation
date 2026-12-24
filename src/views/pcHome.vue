@@ -15,9 +15,14 @@
       <main class="pc-center">
         <DashboardStats :stats="dashboardStats" :pc-mode="true" />
         <section class="pc-fund-list">
-          <div class="refresh-summary" v-if="sortedFundRows.length && lastRefresh" role="status">{{ lastRefresh }}</div>
-    <div class="book-head">
-            <h2>我的基金 <small>{{ sortedFundRows.length }}</small></h2>
+          <div class="book-head">
+            <div class="book-title">
+              <h2>我的基金 <small>{{ sortedFundRows.length }}</small></h2>
+              <span v-if="sortedFundRows.length && lastRefresh" class="refresh-summary" role="status">
+                <span>刷新 {{ lastRefresh.time }}</span>
+                <span v-if="lastRefresh.partial">{{ lastRefresh.partial }}</span>
+              </span>
+            </div>
             <router-link v-if="syncState" class="sync-pill" role="status" to="/settings/data" :class="{ saved: syncState === '已同步' }">{{ syncState }}</router-link>
             <button v-if="sortedFundRows.length" type="button" class="width-toggle"
               :aria-pressed="wideList" aria-controls="market-sidebar" @click="wideList = !wideList">
@@ -165,7 +170,3 @@ function handleSortChange(field: SortField, dir: SortDirection): void {
   fundStore.setSort(field, dir)
 }
 </script>
-
-<style scoped>
-.refresh-summary { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; padding: 6px 16px 0; text-align: right; }
-</style>
