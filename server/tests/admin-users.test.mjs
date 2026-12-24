@@ -23,7 +23,7 @@ function setup(t, redis, url = cfg.url) {
     requests.push(url)
     assert.equal(init.headers.apikey, 'mock')
     return Response.json({ users: [{ id, email: 'test-user@example.com', phone: 'secret',
-      user_metadata: { private: true }, created_at: '2026-01-01' }] }, { headers: { 'x-total-count': '47' } })
+      user_metadata: { private: true }, created_at: '2026-01-01' }, { id: 'another', phone: 'private' }] }, { headers: { 'x-total-count': '47' } })
   })
   const send = (token, page = '1') => app.inject({
     url: '/api/v1/admin/users?page=' + page,
@@ -43,12 +43,14 @@ test('游客、过期、其他账号和未验证邮箱不可列用户，不接�
   assert.equal(requests.length, 0)
 })
 
-test('分页读取总数并过滤身份字段，未启用 Redis 时状态未知', async t => {
+test('管理员读取完整邮箱，未提供邮箱时保留占位并过滤额外字段，未启用 Redis 时状态未知', async t => {
   const { send, requests } = setup(t)
   const res = await send('owner', '2')
+  assert.equal(res.headers['cache-control'], 'no-store')
   assert.match(requests[0], /page=2&per_page=20$/)
   assert.deepEqual(res.json(), { total: 47, online: null, page: 2, pageSize: 20,
-    users: [{ email: 'te***@example.com', createdAt: '2026-01-01', lastLogin: null, online: null }] })
+    users: [{ email: 'test-user@example.com', createdAt: '2026-01-01', lastLogin: null, online: null },
+      { email: '无邮箱', createdAt: null, lastLogin: null, online: null }] })
 })
 
 test('同账号多端只算一次，过期自动离线，Redis 故障不误报零人', async t => {

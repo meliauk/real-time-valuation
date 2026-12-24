@@ -10,13 +10,6 @@ const windowMs = 120_000
 // 仅授权本项目的指定已验证邮箱，其他 Supabase 项目不继承权限。
 const ownerDigest = '5ab736add459ad823d209309bbd1c8e50d5ffab8fcff0dec70031173831b72e0'
 
-function mask(email: unknown) {
-  if (typeof email !== 'string') return '无邮箱'
-  const at = email.lastIndexOf('@')
-  if (at <= 0) return '无邮箱'
-  return email.slice(0, at > 4 ? 2 : 1) + '***' + email.slice(at)
-}
-
 interface User {
   id: string
   email?: string
@@ -74,7 +67,7 @@ export function registerUsers(app: FastifyInstance, cfg: Config, namespace: stri
     return {
       total: Number(count), online: status?.count ?? null, page: Number(page), pageSize,
       users: users.map((user, index) => ({
-        email: mask(user.email), createdAt: user.created_at ?? null,
+        email: typeof user.email === 'string' && user.email.trim() ? user.email : '无邮箱', createdAt: user.created_at ?? null,
         lastLogin: user.last_sign_in_at ?? null, online: status?.flags[index] ?? null,
       })),
     }

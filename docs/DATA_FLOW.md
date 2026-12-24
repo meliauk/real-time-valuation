@@ -295,7 +295,7 @@ flowchart TD
     List -->|成功| Status{"Redis 可用？"}
     Status -->|是| Count["统计近两分钟活跃账号并标记本页状态"]
     Status -->|否| Unknown["在线人数与状态未知"]
-    Count --> Show["返回脱敏列表与统计"]
+    Count --> Show["向指定管理员返回完整邮箱列表与统计"]
     Unknown --> Show
 ```
 

@@ -1,6 +1,6 @@
 # fund-api · 3.0.0-alpha.1
 
-F010 在 Supabase 模式启用。登录页签可见时每分钟发送一次 POST /api/v1/presence。GET /api/v1/admin/users?page=1 仅供指定项目和已验证邮箱读取，每页 20 条。两者都要求 Bearer 会话，禁用缓存。Redis 不可用时在线统计返回 null。无需数据库迁移。见[权限与验收](../docs/DEPLOY.md#用户管理)。
+F010 在 Supabase 模式启用。登录页签可见时每分钟发送一次 POST /api/v1/presence。GET /api/v1/admin/users?page=1 仅供指定项目和已验证邮箱读取，返回完整邮箱，无邮箱时显示「无邮箱」，每页 20 条。两者都要求 Bearer 会话，禁用缓存。Redis 不可用时在线统计返回 null。无需数据库迁移。见[权限与验收](../docs/DEPLOY.md#用户管理)。
 
 管理员接口 `GET /api/v1/admin/quality` 在私有模式按 `PRIVATE_NAV_CODES` 统计当日进度，使用 `PRIVATE_NAV_CLOSED` 补充休市日期。`NAV_DUE_HOUR` 默认北京时间 23 时，只影响延迟判定。保留原汇总字段并返回 today、sampleCount 及每只基金的 expected、todayState、due、late。升级 API 后重启生效，无需数据库迁移。正式核验 RPC 与告警保持原口径。见[监控口径](../docs/DATA_FLOW.md#f008-数据质量监控)。
 
