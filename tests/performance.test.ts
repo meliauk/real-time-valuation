@@ -206,3 +206,38 @@ it('盘中 100 只基金的轻量记录不被完整快照的容量限制淘汰',
   await fetchPingzhongNavData(codes[0])
   expect(append.mock.calls.length - before).toBe(101)
 })
+
+it('新浪超时不立刻重打', async () => {
+  const request = vi.mocked(jsonpRequest)
+  request.mockClear().mockRejectedValueOnce(Error('timeout'))
+  expect(await fetchFundgz('000937')).toBeNull()
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('部分失败后只补取到期的缺失基金，保留已确认值', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
+  const { createPinia, setActivePinia } = await import('pinia')
+  setActivePinia(createPinia())
+  const { useFundStore } = await import('@/modules/fund/fund-store')
+  const store = useFundStore()
+  const ok = '000938'
+  const failed = '000939'
+  store.fundCodes = [ok, failed]
+  const merge = await import('@/modules/fund/valuation/fund-valuation-merge')
+  const batch = vi.spyOn(merge, 'batchGetValuation').mockImplementation(async (_, __, publish, ___, ____, done) => {
+    publish?.(ok, { fundcode: ok, name: '样本', gszzl: 0, gz: 1, dwjz: 1, gztime: '2026-12-16',
+      jzrq: '2026-12-16', isEstimated: false, delayDays: 1 })
+    done?.(ok)
+    done?.(failed)
+    return new Map()
+  })
+  try {
+    expect(await store.refreshAllValuations()).toBe(1)
+    expect(store.progress).toMatchObject({ received: 1, total: 2, completed: 2 })
+    expect(store.refreshPlan(5).codes).toEqual([])
+    vi.advanceTimersByTime(60_000)
+    expect(store.refreshPlan(5).codes).toEqual([failed])
+  } finally {
+    batch.mockRestore()
+  }
+})

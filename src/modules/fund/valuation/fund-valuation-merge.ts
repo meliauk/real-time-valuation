@@ -46,7 +46,7 @@ export async function getFundValuation(
 ): Promise<FundValuation | null> {
   if (!isValidFundCode(fundCode)) return null
 
-  // 确认日已到时不等待新浪重试，类型失败时不猜测确认周期。
+  // 确认日已到时不等待新浪响应，类型失败时不猜测确认周期。
   const estimateTask = fetchFundgz(fundCode).catch(() => null)
   const checked = requiresCheck(fundCode) ? verifiedWindow(fundCode) : null
   const [lsjzResult, typeAndName] = await Promise.all([
@@ -198,6 +198,7 @@ export async function batchGetValuation(
   onValue?: (code: string, value: FundValuation) => void,
   localRate?: (code: string) => number | undefined,
   force = false,
+  onSettled?: (code: string) => void,
 ): Promise<Map<string, FundValuation>> {
   const result = new Map<string, FundValuation>()
   if (fundCodes.length === 0) return result
@@ -210,9 +211,11 @@ export async function batchGetValuation(
     while (cursor < codes.length) {
       const code = codes[cursor++]
       const valuation = await getFundValuation(code, getFundType, localRate, lookup(code), force).catch(() => null)
-      if (!valuation) continue
-      result.set(code, valuation)
-      onValue?.(code, valuation)
+      if (valuation) {
+        result.set(code, valuation)
+        onValue?.(code, valuation)
+      }
+      onSettled?.(code)
     }
   }
   await Promise.all(Array.from({ length: Math.min(codes.length, FUND_VALUATION_CONFIG.BATCH_CONCURRENCY) }, consume))

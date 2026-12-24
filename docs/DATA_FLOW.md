@@ -118,7 +118,11 @@ flowchart TD
     Quotes --> Recompute["按交易日合并行情并重算实时估算"]
     Wait --> Force["跳过天天基金本地快照缓存"]
     Force --> Fetch
-    Trigger["启动或定时刷新，复用当前批次和有效缓存"] --> Fetch["并行请求盘中估算、基金类型与正式净值"]
+    Timer["看板可见且自动刷新开启"] --> Plan{"有到期的未确认或缺失项？"}
+    Plan -->|否| Idle["等待时段变化或到期"]
+    Plan -->|是| Priority["缺失、延迟和失败优先"]
+    Priority --> Trigger
+    Trigger["启动或增量刷新，复用当前批次和有效缓存"] --> Fetch["并行请求盘中估算、基金类型与正式净值"]
     Fetch --> Date{"正式净值达到确认日？"}
     Date -->|是| Confirm["按所属日标为已确认，单独标记缺涨幅"]
     Date -->|否| Available{"有目标日估算或历史净值？"}
@@ -134,6 +138,8 @@ flowchart TD
     Keep --> Feedback["手动刷新按整批结果提示成功、部分刷新或失败"]
     Next --> Feedback
     Discard --> Feedback
+    Feedback --> Progress["统计有效获取数和结束时间，失败项单独退避"]
+    Progress --> Show["按来源时间检查延迟，缺失涨跌不计入看板今日汇总"]
 ```
 
 - [getFundValuation 与 mergeLsjzConfirmation](../src/modules/fund/valuation/fund-valuation-merge.ts) 按基金日历判断。T+1 要求所属日等于目标日，非交易日回看上一交易日。T+2 接受不早于上一交易日的正式净值。估算时间戳必须匹配目标日。

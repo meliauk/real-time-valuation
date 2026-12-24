@@ -2,20 +2,21 @@
   <div class="pc-home">
     <DeskHeader>
         <SearchBar ref="searchBar" />
-        <button class="btn-refresh" :class="{ spinning: refreshing }" @click="manualRefresh" :disabled="refreshing" title="刷新估值" :aria-busy="refreshing" :aria-label="refreshNotice || '刷新估值'">
+        <button class="btn-refresh" :class="{ spinning: refreshing || !!progressText }" @click="refreshNow" :disabled="refreshing" :title="progressText ? '本轮已处理 ' + fundStore.progress.completed + '/' + fundStore.progress.total : '刷新估值'" :aria-busy="refreshing || !!progressText" :aria-label="progressText || refreshNotice || '刷新估值'">
           <svg class="refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="23 4 23 10 17 10" />
             <polyline points="1 20 1 14 7 14" />
             <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
           </svg>
-          <span class="countdown-text">{{ refreshNotice || countdown + 's' }}</span>
+          <span class="countdown-text">{{ progressText || refreshNotice || label }}</span>
         </button>
     </DeskHeader>
     <div class="desk-layout" :class="{ 'is-wide': wideList && sortedFundRows.length }">
       <main class="pc-center">
         <DashboardStats :stats="dashboardStats" :pc-mode="true" />
         <section class="pc-fund-list">
-          <div class="book-head">
+          <div class="refresh-summary" v-if="sortedFundRows.length && lastRefresh" role="status">{{ lastRefresh }}</div>
+    <div class="book-head">
             <h2>我的基金 <small>{{ sortedFundRows.length }}</small></h2>
             <router-link v-if="syncState" class="sync-pill" role="status" to="/settings/data" :class="{ saved: syncState === '已同步' }">{{ syncState }}</router-link>
             <button v-if="sortedFundRows.length" type="button" class="width-toggle"
@@ -57,7 +58,7 @@
 
 <script setup lang="ts">
 import { syncState } from '@/modules/sync/sync-outbox'
-import { ref, watch, onActivated, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onActivated, onMounted } from 'vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 
 import DashboardStats from '@/components/dashboard/dashboard-stats.vue'
@@ -75,61 +76,28 @@ import { useCloudSync } from '@/composables/use-cloud-sync'
 import { useAutoSync } from '@/composables/use-auto-sync'
 import { useFundStore } from '@/modules/fund/fund-store'
 import { useHoldingStore } from '@/modules/holding/holding-store'
-import { useSettingsStore } from '@/modules/settings/settings-store'
 import { removeKnownManager } from '@/composables/use-manager-check'
 import type { ViewMode, SortField, SortDirection } from '@/modules/fund/fund-types'
 
 const fundStore = useFundStore()
 const holdingStore = useHoldingStore()
-const settingsStore = useSettingsStore()
 const wideList = ref(false)
 const searchBar = ref<InstanceType<typeof SearchBar>>()
-const { sortedFundRows, dashboardStats, refreshData, refreshNow, refreshing, refreshNotice } = useFundData()
+const { sortedFundRows, dashboardStats, refreshNow, refreshing, refreshNotice } = useFundData()
 const { maybePromptLoad } = useCloudSync()
 // 每日 17:00 后自动补推（在加载弹框处理完后再执行）
 const { maybeAutoSync } = useAutoSync()
-useAutoRefresh()
+const { label, progressText, lastRefresh } = useAutoRefresh()
 useCrossDay()
 
 // ===== 手动刷新 =====
-const countdown = ref(settingsStore.refreshInterval)
-
-let countdownTimer: ReturnType<typeof setInterval> | null = null
-
-function startCountdown(): void {
-  if (countdownTimer) return
-  countdown.value = settingsStore.refreshInterval
-  countdownTimer = setInterval(() => {
-    countdown.value--
-    if (countdown.value <= 0) countdown.value = settingsStore.refreshInterval
-  }, 1000)
-}
-
-function stopCountdown(): void {
-  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
-}
-
-async function manualRefresh(): Promise<void> {
-  await refreshNow()
-  countdown.value = settingsStore.refreshInterval
-}
-
-watch(() => settingsStore.refreshInterval, () => {
-  countdown.value = settingsStore.refreshInterval
-})
-
 onMounted(() => {
-  startCountdown()
   // 获取所有基金的周期收益（PC 端列表新增列）
   const codes = fundStore.fundCodes
   if (codes.length > 0) fundStore.fetchPeriodReturns([...codes])
 })
-onUnmounted(() => { stopCountdown() })
 
 onActivated(() => {
-  if (fundStore.fundCodes.length > 0 && fundStore.valuationMap.size === 0) refreshData()
-  stopCountdown()
-  startCountdown()
   // 延迟触发，避开启动公告等其它弹窗叠放；
   // 先处理「是否加载云端数据」，完成后再执行每日 17:00 自动补推
   setTimeout(async () => {
@@ -197,3 +165,7 @@ function handleSortChange(field: SortField, dir: SortDirection): void {
   fundStore.setSort(field, dir)
 }
 </script>
+
+<style scoped>
+.refresh-summary { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; padding: 6px 16px 0; text-align: right; }
+</style>

@@ -20,7 +20,7 @@ import type {
 } from '@/modules/fund/fund-types'
 import type { StockQuoteInfo, StockMarket } from '@/shared/types/common-types'
 import { RefreshStatus } from '@/config/enums'
-import { STORAGE_KEYS, DEFAULT_SETTINGS, FUND_VALUATION_CONFIG, ESTIMATE_CONFIG, INTRADAY_CONFIG } from '@/config/constants'
+import { STORAGE_KEYS, DEFAULT_SETTINGS, ESTIMATE_CONFIG, INTRADAY_CONFIG } from '@/config/constants'
 import { loadJSON, saveJSON, loadString, saveString, removeKey } from '@/shared/cache/local-storage-io'
 import { isValidFundCode } from '@/shared/utils/validation'
 import { getTodayStr, getBaseDay, getPreviousTradingDay, isCnTradingDay } from '@/modules/fund/valuation/cn-trading-day'
@@ -29,6 +29,8 @@ import { stockMarketToTz } from '@/shared/market/market-classify'
 import { resolveMarketTradingDays } from '@/shared/market/trading-day'
 import { normalizeStockCodeTencent } from '@/shared/net/tencent-codec'
 import { portfolioEstimate } from '@/modules/fund/calc/gszzl-weight'
+import { isFundDay } from './valuation/cn-trading-day'
+import { marketPhase, nextDelay, quoteState, type Attempt } from './valuation/refresh-policy'
 import { beijingNow } from '@/shared/utils/date-format'
 import { fetchEstimatedHoldings, type FetchStockQuotes } from '@/modules/fund/holdings/estimated-holdings'
 import { fetchTop10FromMobileApi } from '@/modules/fund/holdings/f10-mobile-fetch'
@@ -112,6 +114,29 @@ export const useFundStore = defineStore('fund', () => {
   /** 盘中分时数据 - key 为基金代码 */
   const intradayMap = ref<Record<string, IntradayPoint[]>>({})
   /** 数据刷新状态 */
+  const attempts = new Map<string, Attempt>()
+  const progress = ref({ received: 0, total: 0, completed: 0 })
+  const lastBatch = ref({ received: 0, total: 0, finishedAt: 0 })
+
+  function refreshPlan(interval: number) {
+    const now = beijingNow()
+    const phase = marketPhase(now.hour() * 60 + now.minute())
+    const urgent: string[] = []
+    const routine: string[] = []
+    let delay = Infinity
+    for (const code of fundCodes.value) {
+      if (!isFundDay(code, now)) continue
+      const state = quoteState(code, valuationMap.value.get(code), estimatedGszzlMap.value.has(code), now)
+      const attempt = attempts.get(code)
+      const wait = nextDelay(phase, state, attempt, interval, Date.now())
+      delay = Math.min(delay, wait)
+      if (wait > 0) continue
+      if (attempt?.failures || state === 'missing' || state === 'stale' || state === 'unknown') urgent.push(code)
+      else routine.push(code)
+    }
+    return { delay, phase, codes: urgent.concat(routine) }
+  }
+
   const refreshStatus = ref<RefreshStatus>(RefreshStatus.Idle)
   /** 上次刷新时间戳 */
   const lastRefreshTime = ref<number>(0)
@@ -187,6 +212,7 @@ export const useFundStore = defineStore('fund', () => {
   }
 
   function removeFund(code: string): void {
+    attempts.delete(code)
     removeKey('estimate-study-v1:' + code)
     if (pinRanks.value.has(code)) {
       pinnedCodes.value = pinnedCodes.value.filter(c => c !== code)
@@ -848,6 +874,7 @@ export const useFundStore = defineStore('fund', () => {
   /** 请求单只基金估值（写 valuationMap + 更新盘中分时） */
   async function fetchValuation(fundCode: string): Promise<FundValuation | null> {
     const day = getTodayStr()
+    attempts.set(fundCode, { at: Date.now(), failures: 0 })
     const data = await getFundValuation(fundCode, getFundType, currentPortfolioRate)
     const existing = valuationMap.value.get(fundCode)
     if (day !== getTodayStr() || !fundCodes.value.includes(fundCode)) return null
@@ -910,10 +937,10 @@ export const useFundStore = defineStore('fund', () => {
   let manualRefresh: Promise<number> | undefined
 
   // 自动刷新共享当前批次。手动点击若遇到旧批次，等它结束后再取一次，避免旧响应回写。
-  function refreshAllValuations(force = false): Promise<number> {
+  function refreshAllValuations(force = false, selected?: string[]): Promise<number> {
     if (manualRefresh) return manualRefresh
     if (!force) {
-      activeRefresh ??= runRefresh(false).finally(() => { activeRefresh = undefined })
+      activeRefresh ??= runRefresh(false, selected).finally(() => { activeRefresh = undefined })
       return activeRefresh
     }
     manualRefresh = Promise.resolve(activeRefresh)
@@ -923,18 +950,20 @@ export const useFundStore = defineStore('fund', () => {
   }
 
   // 单只估值到达即可显示，整批结束后统一结算。
-  async function runRefresh(force: boolean): Promise<number> {
-    if (fundCodes.value.length === 0) return 0
+  async function runRefresh(force: boolean, selected?: string[]): Promise<number> {
+    const codes = [...new Set(selected ?? fundCodes.value)].filter(code => fundCodes.value.includes(code))
+    if (!codes.length) return 0
+    progress.value = { received: 0, total: codes.length, completed: 0 }
+    const received = new Set<string>()
+    const day = getTodayStr()
 
     refreshStatus.value = RefreshStatus.Loading
     try {
       const intradayUpdates: Record<string, IntradayPoint[]> = {}
       const refreshedCodes = new Set<string>()
-      const day = getTodayStr()
-      const missingEstimates = new Set<string>()
       let published = 0
       let lastPaint = 0
-      await batchGetValuation([...fundCodes.value], getFundType, (code, valuation) => {
+      await batchGetValuation(codes, getFundType, (code, valuation) => {
         if (day !== getTodayStr() || !fundCodes.value.includes(code)) return
         const existing = valuationMap.value.get(code)
         // existing 的确认信息是否仍属当日。跨日后昨日确认值必须失去继承权，
@@ -947,9 +976,11 @@ export const useFundStore = defineStore('fund', () => {
         if (existing?.isEstimated && valuation.isEstimated && existing.gztime && valuation.gztime
             && existing.gztime > valuation.gztime && existing.gztime.startsWith(day)) return
         refreshedCodes.add(code)
-        // 仅取得历史净值时，后续保留的旧估算不能算作本轮成功。
-        if (valuation.delayDays === 1 && valuation.isEstimated && valuation.rateMissing && !existingFresh) {
-          missingEstimates.add(code)
+        // 在继承旧值前判定本轮结果，历史净值与延迟估算不计入新行情。
+        const state = quoteState(code, valuation, false)
+        if (state === 'confirmed' || state === 'live') {
+          received.add(code)
+          progress.value.received = received.size
         }
         // 已有确认值，新值反而是估算 → 继承确认状态字段、保留盘中 gz/gztime 供走势图重算
         //   （不论 T+1/T+2，已确认最高优：不被盘中估算覆盖 isEstimated/confirmedGszzl/gszzl/jzrq）。
@@ -1050,7 +1081,9 @@ export const useFundStore = defineStore('fund', () => {
             }
           }
         }
-      }, currentPortfolioRate, force)
+      }, currentPortfolioRate, force, () => {
+        progress.value.completed++
+      })
       if (day !== getTodayStr()) {
         refreshStatus.value = RefreshStatus.Failed
         return 0
@@ -1058,7 +1091,7 @@ export const useFundStore = defineStore('fund', () => {
       for (const code of refreshedCodes) {
         if (!fundCodes.value.includes(code)) {
           refreshedCodes.delete(code)
-          missingEstimates.delete(code)
+          received.delete(code)
           delete intradayUpdates[code]
         }
       }
@@ -1076,7 +1109,7 @@ export const useFundStore = defineStore('fund', () => {
       //    已确认且属于今日的跳过（已确认最高优），跨日过期的一律降级回估算态待重拉。
       if (refreshedCodes.size > 0) {
         for (const [code, v] of valuationMap.value) {
-          if (refreshedCodes.has(code)) continue
+          if (!codes.includes(code) || refreshedCodes.has(code)) continue
           if (isValuationFresh(v)) continue
           // T+2/QDII 未确认基金的「今日涨跌」本就来自持仓加权推算，其 jzrq/gztime 天然落后，
           // 不能用日期判新鲜。推算值存放于 estimatedGszzlMap（带美股基准日戳、跨日已清空）——
@@ -1133,10 +1166,23 @@ export const useFundStore = defineStore('fund', () => {
       holdingStore.syncYesterdayAmounts(valuationMap.value)
       void holdingStore.replayGappedHoldings(valuationMap.value).catch(() => { /* 静默 */ })
 
-      return refreshedCodes.size - missingEstimates.size
+      return received.size
     } catch {
       refreshStatus.value = RefreshStatus.Failed
       return 0
+    } finally {
+      const at = Date.now()
+      progress.value.received = day === getTodayStr() ? received.size : 0
+      lastBatch.value = { received: progress.value.received, total: codes.length, finishedAt: at }
+      if (day === getTodayStr()) {
+        for (const code of codes) {
+          if (!fundCodes.value.includes(code)) continue
+          const v = valuationMap.value.get(code)
+          const local = v?.delayDays === 2 && estimatedGszzlMap.value.has(code)
+          const failures = received.has(code) || local ? 0 : (attempts.get(code)?.failures ?? 0) + 1
+          attempts.set(code, { at, failures })
+        }
+      }
     }
   }
 
@@ -1225,6 +1271,8 @@ export const useFundStore = defineStore('fund', () => {
    *  供设置页"清除缓存数据"调用：删 localStorage 键后同步清内存，
    *  避免刷新前的 300ms 窗口期内后台 loop 把已删数据 merge 回内存再被兜底落盘。 */
   function clearCacheDataInMemory(): void {
+    attempts.clear()
+    lastBatch.value = { received: 0, total: 0, finishedAt: 0 }
     stockPrevDayCache.value = new Map()
     stockRealtimeCache.value = new Map()
     estimatedHoldingsCache.value = new Map()
@@ -1379,7 +1427,7 @@ export const useFundStore = defineStore('fund', () => {
     lastRefreshTime, lastRefreshDate, viewMode, sortField, sortDirection, columnConfig,
     t2HintPending, periodReturnsMap, consecutiveDaysMap,
     // 计算属性
-    isLoading, fundCount,
+    isLoading, fundCount, progress, lastBatch, refreshPlan,
     // 读取
     getValuation, getFundName, resolveFundName,
     // 增删

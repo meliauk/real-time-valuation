@@ -318,10 +318,10 @@ export const ESTIMATE_CONFIG = {
 export const FUND_VALUATION_CONFIG = {
   /** fundgz 请求超时（毫秒） */
   FUNDGZ_TIMEOUT: 4000,
-  /** fundgz 失败重试次数（含首次） */
-  FUNDGZ_RETRIES: 2,
-  /** fundgz 重试退避基数（毫秒，递增 attempt × 基数） */
-  FUNDGZ_RETRY_BACKOFF: 300,
+  MIN_REFRESH_MS: 60_000,
+  QUIET_REFRESH_MS: 300_000,
+  MAX_BACKOFF_MS: 900_000,
+  STALE_MINUTES: 10,
   /** 基金类型缓存 LRU 上限 */
   FUND_TYPE_CACHE_MAX: 200,
   // 逐只估值并发上限，完整净值脚本仍由共享锁串行读取。

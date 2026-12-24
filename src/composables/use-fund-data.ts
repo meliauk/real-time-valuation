@@ -16,7 +16,8 @@ import type { PeriodReturnItem, ConsecutiveInfo } from '@/modules/fund/services/
 import { ChangeDirection } from '@/config/enums'
 import { safeParseFloat, displayRate } from '@/shared/utils/safe-math'
 import { formatValuationTime, formatHoldingDate, isPastDailyBadgeReset } from '@/shared/utils/date-format'
-import { getPreviousTradingDay, getTodayStr, isCnTradingDay } from '@/modules/fund/valuation/cn-trading-day'
+import { quoteState } from '@/modules/fund/valuation/refresh-policy'
+import { getPreviousTradingDay, getTodayStr } from '@/modules/fund/valuation/cn-trading-day'
 import { currentMinuteTick } from '@/composables/use-clock-tick'
 import dayjs from 'dayjs'
 
@@ -35,6 +36,7 @@ export interface FundRowData {
   totalProfit: number
   totalReturnRate: number | null
   profitStatus: string
+  quoteHint?: string
   valuationTime: string
   holdingDate: string
   isEstimated?: boolean
@@ -88,7 +90,9 @@ export function useFundData() {
     return fundStore.fundCodes.map(code => {
       try {
         const v = fundStore.getValuation(code)
-        const gszzl = v?.gszzl || 0
+        const state = quoteState(code, v, fundStore.estimatedGszzlMap.has(code))
+        const hasTodayData = state === 'live' || state === 'confirmed' || state === 'local'
+        const gszzl = hasTodayData ? v?.gszzl ?? 0 : 0
         const displayGszzl = displayRate(gszzl)
         const isEstimated = v?.isEstimated ?? true
         const today = getTodayStr()
@@ -99,7 +103,7 @@ export function useFundData() {
         //     T+1：jzrq >= today；T+2：jzrq >= getPreviousTradingDay()。
         //   接口无当日确认数据（jzrq 落后预期日期）→ 不显示徽章，今日涨跌列随之显示 --（由 changeRate 逻辑兜底）。
         const expectedConfirmDate = v?.delayDays === 2 ? getPreviousTradingDay() : today
-        const isUpdated = !isEstimated && !v?.rateMissing && isPastDailyBadgeReset() && v?.jzrq != null && v.jzrq >= expectedConfirmDate
+        const isUpdated = state === 'confirmed' && !isEstimated && !v?.rateMissing && isPastDailyBadgeReset() && v?.jzrq != null && v.jzrq >= expectedConfirmDate
 
         // 名称：统一走 resolveFundName（估值实时 name 优先，回退 fundNameMap），
         // fundgz 失败时也能显示搜索/目录拿到的真名。列表无名称时显示 --。
@@ -117,11 +121,10 @@ export function useFundData() {
         const totalProfit = holdingStore.getFundAccumulatedProfit(code, v?.dwjz, gszzl, isEstimated)
         const totalReturnRate: number | null = principal > 0 ? displayRate(totalProfit / principal * 100) : null
 
-        const valTime = !isCnTradingDay()
-          ? getPreviousTradingDay()
-          : v?.delayDays === 2
-            ? getPreviousTradingDay()
-            : (v?.isEstimated ? (v.gztime ?? '') : getTodayStr())
+        const valTime = state === 'local' ? '' : (isEstimated ? v?.gztime : v?.jzrq) ?? ''
+        const quoteHint = state === 'local' ? '持仓推算' : state === 'stale' ? '延迟'
+          : state === 'unknown' ? '时间未知' : state === 'previous' ? '前日估算'
+          : state === 'missing' ? (valTime ? '过期' : '待更新') : ''
 
         const profitStatus = totalReturnRate != null
           ? (totalReturnRate > 0 ? 'profit' : totalReturnRate < 0 ? 'loss' : 'flat')
@@ -129,10 +132,6 @@ export function useFundData() {
 
         // 推算持仓缓存（T+1/T+2 同源）：供 hasTodayData 判定 + 实时胶囊占比判定共用。
         const estHoldings = fundStore.estimatedHoldingsCache.get(code)?.data
-
-        const hasTodayData = !!v && Number.isFinite(v.gszzl) && !v.rateMissing && (gszzl !== 0 || !!v.gztime
-          || (!v.isEstimated && !!v.jzrq && v.jzrq >= expectedConfirmDate)
-          || (v.delayDays === 2 && fundStore.estimatedGszzlMap.has(code)))
 
         // 持仓占比是否有效：读推算持仓缓存，任一项 ratio>0 即有效。
         // 与详情页 hasHoldingsRatio(displayHoldings.holdings.some(h=>h.ratio>0)) 同口径，
@@ -153,7 +152,8 @@ export function useFundData() {
           totalProfit,
           totalReturnRate,
           profitStatus,
-          valuationTime: formatValuationTime(valTime),
+          quoteHint,
+          valuationTime: valTime.startsWith(today) ? formatValuationTime(valTime) : valTime,
           holdingDate: formatHoldingDate(holdingStore.activeHoldings.find(h => h.fundCode === code)?.holdingDate ?? ''),
           isEstimated,
           isUpdated,
@@ -210,7 +210,15 @@ export function useFundData() {
   })
 
   /** 仪表盘统计 */
-  const dashboardStats = computed(() => holdingStore.getDashboardStats(fundStore.valuationMap))
+  const dashboardStats = computed(() => {
+    // 仅对展示副本屏蔽过期涨跌，保留历史净值及原始结算记录。
+    const visible = new Map(fundStore.valuationMap)
+    for (const row of fundRows.value) {
+      const v = visible.get(row.fundCode)
+      if (v && !row.hasTodayData) visible.set(row.fundCode, { ...v, gszzl: 0, rateMissing: true })
+    }
+    return holdingStore.getDashboardStats(visible)
+  })
 
   /** 刷新所有基金数据 */
   async function refreshData(): Promise<void> {

@@ -126,7 +126,7 @@
                       </span>
 
                       <span v-if="pendingBadge(row.fundCode)" class="ctrl-pending-badge" :class="pendingBadge(row.fundCode)!.cls">{{ pendingBadge(row.fundCode)!.text }}</span>
-                      <span class="ctrl-date">{{ formatDate(row.valuationTime) }}</span>
+                      <span :title="row.valuationTime" class="ctrl-date"><span v-if="row.quoteHint" class="quote-hint">{{ row.quoteHint }}</span>{{ row.valuationTime ? formatDate(row.valuationTime) : '' }}</span>
                     </div>
                     <!-- 实时涨跌幅 + 已更新徽章：实时在左、已更新在右。
                          「实时」靠持仓占比加权，占比有效(移动端 API 取到)即显示，与详情页同口径。 -->
@@ -147,10 +147,10 @@
                 <td class="col-todayProfit">
                   <template v-if="row.holdingAmount > 0">
                     <div class="dual-row">
-                      <span :class="['dual-main dual-main-profit font-number', row.todayProfit > 0 ? 'text-rise' : row.todayProfit < 0 ? 'text-fall' : 'text-flat', !p.todayProfit && 'privacy-blur']">
+                      <span v-flash="row.hasTodayData ? row.todayProfit : null" :class="['dual-main dual-main-profit font-number', row.todayProfit > 0 ? 'text-rise' : row.todayProfit < 0 ? 'text-fall' : 'text-flat', !p.todayProfit && 'privacy-blur']">
                         {{ row.hasTodayData ? formatProfitCompact(row.todayProfit) : '--' }}
                       </span>
-                      <span v-if="row.hasTodayData" :class="['dual-sub font-number', row.changeRate > 0 ? 'text-rise' : row.changeRate < 0 ? 'text-fall' : 'text-flat', !p.todayRate && 'privacy-blur']">
+                      <span v-flash="row.hasTodayData ? row.changeRate : null" v-if="row.hasTodayData" :class="['dual-sub font-number', row.changeRate > 0 ? 'text-rise' : row.changeRate < 0 ? 'text-fall' : 'text-flat', !p.todayRate && 'privacy-blur']">
                         {{ row.changeRate > 0 ? '+' : '' }}{{ row.changeRate.toFixed(2) }}%
                       </span>
                       <span v-else-if="!pcMode" class="dual-sub font-number text-muted">--</span>
@@ -158,7 +158,7 @@
                   </template>
                   <div v-else class="dual-row">
                     <span class="dual-main font-number text-muted">--</span>
-                    <span v-if="row.hasTodayData" :class="['dual-sub font-number', row.changeRate > 0 ? 'text-rise' : row.changeRate < 0 ? 'text-fall' : 'text-flat', !p.todayRate && 'privacy-blur']">
+                    <span v-flash="row.hasTodayData ? row.changeRate : null" v-if="row.hasTodayData" :class="['dual-sub font-number', row.changeRate > 0 ? 'text-rise' : row.changeRate < 0 ? 'text-fall' : 'text-flat', !p.todayRate && 'privacy-blur']">
                       {{ row.changeRate > 0 ? '+' : '' }}{{ row.changeRate.toFixed(2) }}%
                     </span>
                     <span v-else class="dual-sub font-number text-muted">--</span>
@@ -169,7 +169,7 @@
                 <td class="col-totalProfit">
                   <template v-if="row.holdingAmount > 0">
                     <div class="dual-row">
-                      <span :class="['dual-main dual-main-profit font-number', row.totalProfit > 0 ? 'text-rise' : row.totalProfit < 0 ? 'text-fall' : 'text-flat', !p.totalProfit && 'privacy-blur']">
+                      <span v-flash="row.totalProfit" :class="['dual-main dual-main-profit font-number', row.totalProfit > 0 ? 'text-rise' : row.totalProfit < 0 ? 'text-fall' : 'text-flat', !p.totalProfit && 'privacy-blur']">
                         {{ formatProfitCompact(row.totalProfit) }}
                       </span>
                       <span v-if="row.totalReturnRate != null" :class="['dual-sub font-number', row.totalReturnRate > 0 ? 'text-rise' : row.totalReturnRate < 0 ? 'text-fall' : 'text-flat', !p.totalRate && 'privacy-blur']">
@@ -221,7 +221,7 @@
               <span v-if="row.rateSourceLabel" class="rate-source" :class="{ confirmed: !row.isEstimated }"
                 :title="'涨跌幅来源：' + row.rateSourceLabel">{{ row.rateSourceLabel }}</span>
             </div>
-            <ChangeIndicator :value="row.hasTodayData ? row.changeRate : null" type="rate" hide-arrow :class="{ 'privacy-blur': !p.todayRate }" />
+            <ChangeIndicator v-flash="row.hasTodayData ? row.changeRate : null" :value="row.hasTodayData ? row.changeRate : null" type="rate" hide-arrow :class="{ 'privacy-blur': !p.todayRate }" />
           </div>
 
           <div class="card-body">
@@ -237,14 +237,14 @@
                 <span class="metric-label">持仓金额</span>
               </div>
               <div class="metric">
-                <span v-if="row.holdingAmount > 0" :class="['metric-value', 'font-number', row.todayProfit > 0 ? 'text-rise' : row.todayProfit < 0 ? 'text-fall' : 'text-flat', !p.todayProfit && 'privacy-blur']">
+                <span v-flash="row.hasTodayData ? row.todayProfit : null" v-if="row.holdingAmount > 0" :class="['metric-value', 'font-number', row.todayProfit > 0 ? 'text-rise' : row.todayProfit < 0 ? 'text-fall' : 'text-flat', !p.todayProfit && 'privacy-blur']">
                   {{ row.hasTodayData ? formatProfitCompact(row.todayProfit) : '--' }}
                 </span>
                 <span v-else class="metric-value font-number text-muted">--</span>
                 <span class="metric-label">今日收益</span>
               </div>
               <div class="metric">
-                <span v-if="row.holdingAmount > 0" :class="['metric-value', 'font-number', row.totalProfit > 0 ? 'text-rise' : row.totalProfit < 0 ? 'text-fall' : 'text-flat', !p.totalProfit && 'privacy-blur']">
+                <span v-flash="row.totalProfit" v-if="row.holdingAmount > 0" :class="['metric-value', 'font-number', row.totalProfit > 0 ? 'text-rise' : row.totalProfit < 0 ? 'text-fall' : 'text-flat', !p.totalProfit && 'privacy-blur']">
                   {{ formatProfitCompact(row.totalProfit) }}
                 </span>
                 <span v-else class="metric-value font-number text-muted">--</span>
@@ -273,7 +273,7 @@
           <div class="card-bottom">
             <FundPin :pinned="fundStore.pinRanks.has(row.fundCode)" :name="row.fundName" @toggle="togglePin(row.fundCode)" />
             <span v-if="pendingBadge(row.fundCode)" class="card-pending-badge" :class="pendingBadge(row.fundCode)!.cls">{{ pendingBadge(row.fundCode)!.text }}</span>
-            <span class="card-time text-muted">{{ formatDate(row.valuationTime) }}</span>
+            <span class="card-time text-muted"><span v-if="row.quoteHint" class="quote-hint">{{ row.quoteHint }}</span>{{ row.valuationTime ? formatDate(row.valuationTime) : '' }}</span>
             <button class="card-del" @click.stop="$emit('removeFund', row.fundCode)" title="删除">
               <el-icon><Delete /></el-icon>
             </button>
@@ -378,6 +378,17 @@ const emit = defineEmits<{
 const router = useRouter()
 const fundStore = useFundStore()
 const settingsStore = useSettingsStore()
+
+// 仅更新时触发，初次出现、缺失值和隐私遮罩不播放。
+const vFlash = {
+  updated(el: HTMLElement, { value, oldValue }: { value: number | null; oldValue: number | null }) {
+    if (value == null || oldValue == null || value.toFixed(2) === oldValue.toFixed(2)) return
+    if (settingsStore.reduceMotion || el.classList.contains('privacy-blur') ||
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    el.animate?.([{ backgroundColor: 'color-mix(in srgb, currentColor 18%, transparent)' },
+      { backgroundColor: 'transparent' }], { duration: 650, easing: 'ease-out' })
+  },
+}
 const holdingStore = useHoldingStore()
 const p = computed(() => settingsStore.privacy)
 const privacyPopoverVisible = ref(false)
@@ -928,6 +939,7 @@ onUnmounted(() => {
   white-space: nowrap;
   min-width: 0;
 }
+.quote-hint { color: var(--text-secondary); margin-right: 3px; font-weight: 600; }
 .ctrl-holding-row .ctrl-date {
   margin-left: auto;
 }

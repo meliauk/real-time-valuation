@@ -4,7 +4,7 @@
       <div class="setting-item">
         <div class="setting-info">
           <span class="setting-label">自动刷新估值</span>
-          <span class="setting-desc">交易时段内自动刷新基金估值数据</span>
+          <span class="setting-desc">盘中增量更新，午休补缺，收盘后检查待确认净值</span>
         </div>
         <label class="switch">
           <input type="checkbox" aria-label="自动刷新估值" v-model="settingsStore.autoRefresh" />
@@ -15,15 +15,12 @@
       <div class="setting-item">
         <div class="setting-info">
           <span class="setting-label">基金页估值刷新间隔</span>
-          <span class="setting-desc">控制首页基金估值数据的自动刷新频率</span>
+          <span class="setting-desc">每只基金至少间隔 60 秒，连续失败时延长间隔</span>
         </div>
-        <select class="select-input" aria-label="基金页估值刷新间隔" v-model.number="settingsStore.refreshInterval">
-          <option :value="5">5 秒 — 最实时，流量消耗大</option>
-          <option :value="10">10 秒</option>
-          <option :value="15">15 秒</option>
-          <option :value="30">30 秒 — 省流量</option>
+        <select class="select-input" aria-label="基金页估值刷新间隔" :value="Math.max(60, settingsStore.refreshInterval)" @change="settingsStore.refreshInterval = Number(($event.target as HTMLSelectElement).value) as 60 | 120 | 300">
           <option :value="60">60 秒 — 推荐</option>
-          <option :value="120">120 秒 — 最省流量</option>
+          <option :value="120">120 秒</option>
+          <option :value="300">300 秒 — 最省流量</option>
         </select>
       </div>
 

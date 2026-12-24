@@ -12,30 +12,19 @@
  * 新浪仅 A 股 T+1 基金有盘中估值；QDII 等 T+2 基金 networth=null → 返回 null，
  * 由 fund-valuation-merge 用 lsjz/pingzhongdata 确认值兜底。
  *
- * 失败重试：网络偶发失败，重试最多 FUNDGZ_RETRIES 次，退避递增。
+ * 重试由看板逐只退避，避免超时后立即重复请求。
  * 保留导出名 fetchFundgz（fund-valuation-merge 调用不变）。
  */
 
 import type { FundValuation } from '@/modules/fund/fund-types'
-import { FUND_VALUATION_CONFIG } from '@/config/constants'
 import { loadSinaSeries } from '../intraday/sina-series'
 import { isValidFundCode } from '@/shared/utils/validation'
 
-/** 取基金盘中估值（新浪，带重试）。失败返回 null。 */
+/** 取基金盘中估值（新浪）。失败返回 null。 */
 export async function fetchFundgz(fundCode: string): Promise<FundValuation | null> {
   if (!isValidFundCode(fundCode)) return null
 
-  for (let attempt = 1; attempt <= FUND_VALUATION_CONFIG.FUNDGZ_RETRIES; attempt++) {
-    try {
-      return await fetchSinaEstimate(fundCode)
-    } catch {
-      // 本轮失败，继续重试
-    }
-    if (attempt < FUND_VALUATION_CONFIG.FUNDGZ_RETRIES) {
-      await new Promise(resolve => setTimeout(resolve, attempt * FUND_VALUATION_CONFIG.FUNDGZ_RETRY_BACKOFF))
-    }
-  }
-  return null
+  return fetchSinaEstimate(fundCode).catch(() => null)
 }
 
 /** 提取共享分时序列的最新估值 */
